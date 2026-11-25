@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Atualiza os CSVs do dashboard a partir do Power BI Desktop aberto e publica.
 
@@ -523,14 +523,14 @@ try {
                 break
             }
             Write-Info 'Dados:'
-            & git diff --cached --stat -- @caminhosDados
+            & git --no-pager diff --cached --stat -- @caminhosDados
             $processoAlterado = @()
             if ($caminhosProcesso.Count -gt 0) {
                 $processoAlterado = @(& git diff --cached --name-only -- @caminhosProcesso | Where-Object { $_ })
             }
             if ($processoAlterado.Count -gt 0) {
                 Write-Info 'Arquivos do processo de atualização (também entram no commit):'
-                & git diff --cached --stat -- @caminhosProcesso
+                & git --no-pager diff --cached --stat -- @caminhosProcesso
                 Write-Info '(use -SomenteDados para enviar só os dados)'
             }
 
