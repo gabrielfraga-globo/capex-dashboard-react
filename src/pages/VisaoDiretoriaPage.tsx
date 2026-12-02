@@ -4,23 +4,17 @@ import { useRecorteStore } from "../store/recorteStore";
 import { navigate } from "../lib/simpleRouter";
 import { useCarteiraResumo } from "../features/executivo/useCarteiraResumo";
 import { useMetricas } from "../domain/useMetricas";
-import { FluxoCaixaCard } from "../features/executivo/FluxoCaixaCard";
-import { ExecucaoTorres } from "../features/executivo/ExecucaoTorres";
-import { RiskPanel } from "../features/radar/panels/RiskPanel";
-import { AderenciaPlano } from "../features/executivo/AderenciaPlano";
-import { AttentionList, type SaldosParadosResumo } from "../features/executivo/AttentionList";
-import { RubricasVerso } from "../features/executivo/RubricasVerso";
-import { FlipCard } from "../components/ui/FlipCard";
-import { ATTENTION_ROUTES } from "../features/executivo/config";
-import type { AttentionItem, AttentionSource } from "../features/executivo/types";
-import { paradosDe } from "../features/executivo/adapters";
+import { Collapsible } from "../features/executivo/Collapsible";
 import { FiltrosRecorte } from "../features/executivo/FiltrosRecorte";
-import { useSaldoProjetos } from "../features/saldo/useSaldoProjetos";
-import { aggregateSaldoBy, filterSaldoLinhas, ultimaDataParadaPorProjeto } from "../features/saldo/saldo";
 import { RecorteAtivo } from "../components/RecorteAtivo";
 import { ContextBar } from "../components/ContextBar";
 import type { RelatorioParsing } from "../types";
 import { fmtMilhoes } from "../lib/format";
+import { buildFechamento, diasAteFechamento, projetosPorDelta, DATA_FECHAMENTO } from "../domain/fechamento";
+import { FechamentoCard, type ModoDelta } from "../features/fechamento/FechamentoCard";
+import { RiscoGerenciaTable } from "../features/fechamento/RiscoGerenciaTable";
+import { OfensoresFechamento } from "../features/fechamento/OfensoresFechamento";
+import { PainelFechamento } from "../features/fechamento/PainelFechamento";
 
 interface Props {
   lista: ProjetoMetricas[];
@@ -33,7 +27,6 @@ interface Props {
 }
 
 const EXERCICIO = 2026;
-const SALDO_HABILITADO = import.meta.env.VITE_FEATURE_SALDO_PROJETOS === "true";
 /** Folga entre o fim da página e o fim da janela. */
 const MARGEM_INFERIOR_PX = 12;
 
@@ -61,96 +54,39 @@ function useAlturaRestante(ref: RefObject<HTMLDivElement | null>): number | null
   return altura;
 }
 
-/** Card do grid: ocupa a célula inteira e nunca cresce além dela. */
-const CELULA_CARD = "min-h-0 min-w-0 overflow-hidden [&>*]:h-full [&>*]:min-h-0 [&>*]:overflow-hidden";
-
+/**
+ * Visão Diretoria com progressive disclosure: RESUMO → GERÊNCIA → OFENSOR → DETALHE.
+ * Abre só o resumo do fechamento. "Risco por gerência" desce para os projetos da gerência;
+ * "Ofensores do fechamento" lista todos os projetos com delta, do maior para o menor.
+ * O projeto abre o detalhe no painel lateral.
+ */
 export function VisaoDiretoriaPage({
   lista,
   onSelect,
-  isLoadingCompromisso,
   dataBase,
   parsed,
   periodoLabel,
 }: Props) {
-  const [mostrar2027, setMostrar2027] = useState(false);
-  const [riscoAberto, setRiscoAberto] = useState(false);
-  const rubricas = useRecorteStore((s) => s.rubricas);
+  const [modoDelta, setModoDelta] = useState<ModoDelta>("liquido");
+  const [projetoAberto, setProjetoAberto] = useState<number | null>(null);
+  const setBusca = useRecorteStore((s) => s.setBusca);
   const containerRef = useRef<HTMLDivElement>(null);
   const altura = useAlturaRestante(containerRef);
 
-  const saldo = useSaldoProjetos();
   const { data, rubricasOptions } = useCarteiraResumo(EXERCICIO, { lista, dataBase });
   const metricas = useMetricas({ lista, dataBase });
 
-  const saldoPronto = useMemo(() => {
-    if (!SALDO_HABILITADO || saldo.status !== "ready" || saldo.section.exerciseYear !== EXERCICIO) return null;
-    return saldo.section;
-  }, [saldo]);
-
-  const parados = useMemo<AttentionSource[] | null>(() => {
-    if (!data || !saldoPronto) return null;
-    const linhas = filterSaldoLinhas(saldoPronto.linhas, { projectKeys: data.saldoProjectKeys, rubricas });
-    const views = aggregateSaldoBy(linhas, "projeto");
-    return paradosDe(views, ultimaDataParadaPorProjeto(linhas), saldoPronto.dataReferencia);
-  }, [data, saldoPronto, rubricas]);
-
-  /** Até 3 vermelhos (maior sem emissão) e depois completa até 5 com âmbar (maior emitido sem pedido). Um projeto aparece uma vez só. */
-  const itensAtencao = useMemo<AttentionItem[]>(() => {
-    if (!metricas) return [];
-    const projetos = metricas.simples.projetos;
-    const vermelhos = projetos
-      .filter((p) => p.semEmissao > 0)
-      .sort((a, b) => b.semEmissao - a.semEmissao)
-      .slice(0, 3);
-    const jaListados = new Set(vermelhos.map((p) => p.projeto));
-    const ambar = projetos
-      .filter((p) => p.emRiscoSinal > 0 && !jaListados.has(p.projeto))
-      .sort((a, b) => b.emRiscoSinal - a.emRiscoSinal)
-      .slice(0, 5 - vermelhos.length);
-    return [
-      ...vermelhos.map((p): AttentionItem => ({
-        kind: "SEM_EMISSAO",
-        projectKey: p.projeto,
-        projectName: p.projeto,
-        owner: null,
-        value: p.semEmissao,
-        detail: `${fmtMilhoes(p.semEmissao)} do BG 26 sem emissão`,
-        href: ATTENTION_ROUTES.SEM_EMISSAO,
-      })),
-      ...ambar.map((p): AttentionItem => ({
-        kind: "RCS_EM_RISCO",
-        projectKey: p.projeto,
-        projectName: p.projeto,
-        owner: null,
-        value: p.emRiscoSinal,
-        detail: `${fmtMilhoes(p.emRiscoSinal)} emitido sem pedido`,
-        href: ATTENTION_ROUTES.RCS_EM_RISCO,
-      })),
-    ];
-  }, [metricas]);
-
-  /** Σ, N e top 3 vêm da mesma lista de parados; sem saldo pronto a seção fica oculta. */
-  const saldosParados = useMemo<SaldosParadosResumo | null>(() => {
-    if (!parados || !saldoPronto) return null;
-    const ordenados = [...parados].sort((a, b) => b.value - a.value);
-    return {
-      total: ordenados.reduce((soma, p) => soma + p.value, 0),
-      projetos: ordenados.length,
-      top: ordenados.slice(0, 3),
-    };
-  }, [parados, saldoPronto]);
-
-  const bg27 = useMemo(
-    () => (metricas ? metricas.projetos.reduce((soma, p) => soma + (p.orcamento2027 ?? 0), 0) : 0),
+  /** Fechamento pela etapa do empenho, sem decisões da curadoria; mesmo recorte das outras métricas. */
+  const fechamento = useMemo(
+    () => (metricas ? buildFechamento(metricas.projetos, metricas.linhas) : null),
     [metricas],
   );
-
-  const projetosAcima = useMemo(
-    () => (metricas ? metricas.simples.projetos.filter((p) => p.antecipado > 0).length : 0),
-    [metricas],
+  const projetosComDelta = useMemo(
+    () => (fechamento ? projetosPorDelta(fechamento, null, modoDelta) : []),
+    [fechamento, modoDelta],
   );
 
-  if (!data || !metricas) {
+  if (!data || !metricas || !fechamento) {
     return (
       <div ref={containerRef} style={altura !== null ? { height: altura } : undefined} className="flex flex-col gap-3 overflow-hidden">
         <ContextBar parsed={parsed} periodoLabel={periodoLabel} className="shrink-0" />
@@ -159,13 +95,28 @@ export function VisaoDiretoriaPage({
     );
   }
 
-  const { flow, listaAno } = data;
+  const [, mes, dia] = DATA_FECHAMENTO.split("-");
+  const total = fechamento.total;
+  const qtdGerencias = fechamento.porGerencia.length;
+  const projetoSelecionado = projetoAberto !== null ? fechamento.porProjeto[projetoAberto] ?? null : null;
+
+  const abrirProjeto = (indice: number) => {
+    const projeto = metricas.projetos[indice];
+    setProjetoAberto(null);
+    if (projeto) onSelect(projeto);
+  };
+  const verRcs = (projeto: string) => {
+    setProjetoAberto(null);
+    const buscaAnterior = useRecorteStore.getState().busca;
+    setBusca(projeto);
+    navigate("/radar", { buscaAnterior, buscaDefinida: projeto });
+  };
 
   return (
     <div
       ref={containerRef}
       style={altura !== null ? { height: altura } : undefined}
-      className="flex flex-col gap-3 overflow-hidden"
+      className="flex flex-col gap-3 overflow-y-auto pb-2"
     >
       <ContextBar
         parsed={parsed}
@@ -176,59 +127,56 @@ export function VisaoDiretoriaPage({
 
       <RecorteAtivo />
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-3">
-        {/* ── Execução do plano ───────────────────────────── */}
-        <div className={CELULA_CARD}>
-          <ExecucaoTorres
-            total={metricas.simples.total}
-            bg27={bg27}
-            projetosAcima={projetosAcima}
-            mostrar2027={mostrar2027}
-            onToggle2027={() => setMostrar2027((v) => !v)}
-            onOpenRisco={() => setRiscoAberto(true)}
-          />
-        </div>
+      {/* ── RESUMO ─────────────────────────────────────────── */}
+      <FechamentoCard
+        total={total}
+        modo={modoDelta}
+        onModo={setModoDelta}
+        dias={diasAteFechamento(data.dbDate)}
+        dataFechamento={`${dia}/${mes}`}
+      />
 
-        {/* ── Aderência ao plano ──────────────────────────── */}
-        <div className={CELULA_CARD}>
-          <AderenciaPlano
-            projetos={metricas.projetosAtivos}
-            rows={metricas.linhas}
-            dataRef={data.dbDate}
-            exerciseYear={EXERCICIO}
-            bgRef={metricas.simples.total.bg}
-            onSelectProject={onSelect}
-          />
-        </div>
+      {/* ── GERÊNCIA → PROJETOS ────────────────────────────── */}
+      <Collapsible
+        title="Risco por gerência"
+        resumo={
+          <>
+            {qtdGerencias} {qtdGerencias === 1 ? "gerência" : "gerências"} ·{" "}
+            <b className="tabular-nums text-text">{fmtMilhoes(total.emRisco)}</b> em atenção
+          </>
+        }
+      >
+        <RiscoGerenciaTable
+          gerencias={fechamento.porGerencia}
+          total={total}
+          modo={modoDelta}
+          projetosDe={(gerencia) => projetosPorDelta(fechamento, gerencia, modoDelta)}
+          onAbrirProjeto={(p) => setProjetoAberto(p.indice)}
+        />
+      </Collapsible>
 
-        {/* ── Fluxo ───────────────────────────────────────── */}
-        <div className={CELULA_CARD}>
-          <FluxoCaixaCard
-            ano={2026}
-            lista={listaAno}
-            flow={flow}
-            dataBase={dataBase}
-            isLoadingCompromisso={isLoadingCompromisso}
-            versoSomenteComposicao
-            preencherAltura
-            desvioNeutro
-          />
-        </div>
+      {/* ── PROJETOS POR DELTA ─────────────────────────────── */}
+      <Collapsible
+        title="Ofensores do fechamento"
+        resumo={
+          <>
+            {projetosComDelta.length} projetos com delta · maior delta primeiro
+          </>
+        }
+      >
+        <OfensoresFechamento
+          projetos={projetosComDelta}
+          modo={modoDelta}
+          onAbrir={(p) => setProjetoAberto(p.indice)}
+        />
+      </Collapsible>
 
-        {/* ── Pontos de ação ──────────────────────────────── */}
-        <div className={CELULA_CARD}>
-          <FlipCard
-            compact
-            className="flex-1 min-h-0 flex flex-col [&>.flip-stage]:flex-1 [&>.flip-stage]:min-h-0 [&>.flip-stage]:grid-rows-[minmax(0,1fr)]"
-            frontLabel="Pontos de ação"
-            backLabel="Rubricas"
-            front={<AttentionList itens={itensAtencao} parados={saldosParados} onNavigate={navigate} />}
-            back={<RubricasVerso projetos={metricas.projetos} linhas={metricas.linhas} rubricas={rubricas} />}
-          />
-        </div>
-      </div>
-
-      <RiskPanel open={riscoAberto} onClose={() => setRiscoAberto(false)} risk={data.risk} />
+      <PainelFechamento
+        projeto={projetoSelecionado}
+        onFechar={() => setProjetoAberto(null)}
+        onAbrirProjeto={abrirProjeto}
+        onVerRcs={verRcs}
+      />
     </div>
   );
 }

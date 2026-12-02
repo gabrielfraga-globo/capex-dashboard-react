@@ -8,9 +8,11 @@ interface CollapsibleProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   children: ReactNode;
+  /** Resumo à direita do título, visível com a seção fechada. */
+  resumo?: ReactNode;
 }
 
-export function Collapsible({ title, defaultOpen = false, open, onOpenChange, children }: CollapsibleProps) {
+export function Collapsible({ title, defaultOpen = false, open, onOpenChange, children, resumo }: CollapsibleProps) {
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isControlled = open !== undefined;
   const isOpen = isControlled ? open : internalOpen;
@@ -37,7 +39,8 @@ export function Collapsible({ title, defaultOpen = false, open, onOpenChange, ch
         )}
       >
         <Icon size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
-        {title}
+        <span className="flex-1">{title}</span>
+        {resumo && <span className="text-sm font-normal text-text-muted">{resumo}</span>}
       </button>
       {isOpen && (
         <div id={contentId} className="px-4 pb-4">

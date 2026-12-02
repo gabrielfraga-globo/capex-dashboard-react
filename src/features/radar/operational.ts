@@ -59,6 +59,10 @@ export interface OperationalRow {
   effectiveCuration?: CurationMap[string] | null;
 }
 
+/** RC sem previsão de caixa do gestor (contador e filtro "Não confirmadas"). Linhas de pagamento não entram. */
+export const ehNaoConfirmada = (row: OperationalRow): boolean =>
+  !row.forecast && !row.isResidual && row.stage !== "DESCONHECIDA";
+
 export interface PipelineCounters {
   byStage: Record<string, { count: number; value: number }>;
   noForecast: { count: number; value: number };
@@ -328,7 +332,7 @@ export function buildPipelineCounters(
       counters.byStage[row.stage].count += 1;
       counters.byStage[row.stage].value += row.value;
     }
-    if (!row.forecast && !row.isResidual && row.stage !== "DESCONHECIDA") {
+    if (ehNaoConfirmada(row)) {
       counters.noForecast.count += 1;
       counters.noForecast.value += row.value;
     }

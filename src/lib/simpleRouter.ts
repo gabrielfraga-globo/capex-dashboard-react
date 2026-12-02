@@ -6,10 +6,32 @@ import { useEffect, useState } from "react";
  */
 const NAVIGATE_EVENT = "capex:navigate";
 
-export function navigate(path: string): void {
+/** Estado gravado em cada navegação: de onde veio e, opcionalmente, uma busca do recorte aplicada pelo atalho. */
+export interface OrigemNavegacao {
+  from?: string;
+  /** Busca do recorte antes do atalho (para restaurar na volta). */
+  buscaAnterior?: string;
+  /** Busca aplicada pelo atalho. */
+  buscaDefinida?: string;
+}
+
+export function navigate(path: string, estado: Omit<OrigemNavegacao, "from"> = {}): void {
   if (window.location.pathname === path) return;
-  window.history.pushState({}, "", path);
+  const origem: OrigemNavegacao = { from: window.location.pathname, ...estado };
+  window.history.pushState(origem, "", path);
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
+}
+
+/** Origem da página atual, quando ela foi aberta por `navigate` dentro do app. */
+export function origemNavegacao(): OrigemNavegacao | null {
+  const st = window.history.state as OrigemNavegacao | null;
+  return st && typeof st.from === "string" ? st : null;
+}
+
+/** Volta para a tela de origem (histórico do navegador) ou, sem origem, para `fallback`. */
+export function voltar(fallback = "/"): void {
+  if (origemNavegacao()) window.history.back();
+  else navigate(fallback);
 }
 
 export function useCurrentPath(): string {

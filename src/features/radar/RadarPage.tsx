@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Search } from "lucide-react";
 import { Card, KpiCard } from "../../components/ui/primitives";
 import { Select } from "../../components/ui/select";
 import { SkeletonList } from "../../components/ui/SkeletonCard";
 import { fmtBRL, fmtNumber } from "../../lib/format";
-import { navigate } from "../../lib/simpleRouter";
+import { origemNavegacao, voltar } from "../../lib/simpleRouter";
 import { usePortfolioData } from "../../hooks/usePortfolioData";
 import { pagamentoNoRecorte, projetoNoRecorteComRubrica, rcNoRecorte, rubricasDoRecorte, type Recorte } from "../../lib/recorte";
 import { useRecorteStore } from "../../store/recorteStore";
@@ -38,6 +38,22 @@ export function RadarPage({ initialTab = "operacional" }: { initialTab?: "curado
   const setAprovador = useRecorteStore((s) => s.setAprovador);
   const setBusca = useRecorteStore((s) => s.setBusca);
   const limpar = useRecorteStore((s) => s.limpar);
+
+  // Atalho que abriu esta tela já filtrada (ex.: "Ver RCs" da Visão Diretoria): ao sair, devolve a busca
+  // anterior, a menos que o usuário tenha mudado a busca aqui.
+  useEffect(() => {
+    const origem = origemNavegacao();
+    if (origem?.buscaDefinida === undefined) return;
+    const rotaAtual = window.location.pathname;
+    return () => {
+      // adiado: no StrictMode o React desmonta e remonta na hora, sem sair da rota
+      setTimeout(() => {
+        if (window.location.pathname === rotaAtual) return;
+        const atual = useRecorteStore.getState().busca;
+        if (atual === origem.buscaDefinida) useRecorteStore.getState().setBusca(origem.buscaAnterior ?? "");
+      }, 0);
+    };
+  }, []);
   const [activeTab, setActiveTab] = useState<"curadoria" | "operacional">(initialTab);
 
   // Programa e plataforma são o mesmo campo (n4Curta): a tela usa o campo único `programa` do recorte
@@ -95,7 +111,7 @@ export function RadarPage({ initialTab = "operacional" }: { initialTab?: "curado
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate("/")}
+            onClick={() => voltar("/")}
             className="inline-flex items-center gap-1 text-sm text-text-muted hover:text-text"
           >
             <ArrowLeft size={15} /> Voltar

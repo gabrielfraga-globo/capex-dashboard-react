@@ -1,6 +1,8 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { buildOperationalRows, buildPipelineCounters, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment } from "./operational";
-import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa, aEmitirPorProjeto } from "./executive";
+import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment } from "./operational";
+import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa } from "./executive";
+import { buildFechamento } from "../../domain/fechamento";
+import { ordenarLinhas, proximaOrdem, type ChaveOrdemOperacional, type OrdemOperacional } from "./ordenacaoOperacional";
 import { buildStageCounters, buildDirectorateBreakdown, displayStage, DISPLAY_STAGE_LABELS, directorateOf, buildPaymentRows } from "./esteira";
 import type { OperationalRow } from "./operational";
 import type { ProjetoBase } from "../../types";
@@ -9,7 +11,7 @@ import { ScrollTable } from "../../components/ui/ScrollTable";
 import type { CommitmentSourceBundle, CurationMap, RcCurationUpsertRequest, RcCurationUpsertResponse, NonOccurrenceReason } from "./types";
 import { NON_OCCURRENCE_REASONS } from "./types";
 import { fmtBRL, fmtNumber } from "../../lib/format";
-import { Star, Edit2 } from "lucide-react";
+import { Star, Edit2, ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 
 interface Props {
   bundle: CommitmentSourceBundle;
@@ -325,6 +327,7 @@ export function OperationalTable({
   const [showResidual, setShowResidual] = useState(false);
   const [showEmPagamento, setShowEmPagamento] = useState(true);
   const [activeCardFilter, setActiveCardFilter] = useState<string | null>(null);
+  const [ordem, setOrdem] = useState<OrdemOperacional | null>(null);
 
   const paymentRows = useMemo(() => {
     return buildPaymentRows(bundle).filter(r => (allowedPaymentRcs ?? allowedRcs).has(r.rc));
@@ -342,7 +345,10 @@ export function OperationalTable({
 
   const deltaCaixa = useMemo(() => buildDeltaCaixa(lista), [lista]);
   const bgTotal = useMemo(() => lista.reduce((a, p) => a + (p.orcamento2026 ?? 0), 0), [lista]);
-  const aEmitir2026 = useMemo(() => aEmitirPorProjeto(lista, filteredRows, 2026).aEmitir, [lista, filteredRows]);
+  // "A emitir" = parte do delta sem nenhuma RC (mesma regra do "sem emissão" da Visão Diretoria, pela etapa).
+  // Antes vinha da classificação por data, que desde dezembro joga tudo para 2027 e contava de novo
+  // o que já está nas etapas de Suprimentos.
+  const aEmitir2026 = useMemo(() => buildFechamento(lista, filteredRows).total.semEmissao, [lista, filteredRows]);
 
   // Em pagamento acompanha os filtros da página (antes vinha do total da carteira)
   const emPagamentoFiltrado = useMemo(() => ({ count: paymentRows.length, value: paymentRows.reduce((a, r) => a + r.value, 0) }), [paymentRows]);
@@ -359,7 +365,8 @@ export function OperationalTable({
 
   const displayRows = useMemo(() => {
     let res = filteredRows;
-    if (showEmPagamento) {
+    // "Não confirmadas" conta só RCs: as linhas de pagamento não têm previsão e não entram no filtro
+    if (showEmPagamento && selectedStage !== "NO_FORECAST") {
       res = [...res, ...paymentRows];
     }
     if (!showResidual) {
@@ -367,7 +374,7 @@ export function OperationalTable({
     }
     if (selectedStage) {
       if (selectedStage === "NO_FORECAST") {
-        res = res.filter((r) => !r.forecast);
+        res = res.filter(ehNaoConfirmada);
       } else {
         res = res.filter((r) => displayStage(r) === selectedStage);
       }
@@ -392,6 +399,8 @@ export function OperationalTable({
       }
     }
 
+    if (ordem) return ordenarLinhas(res, ordem);
+
     // Default sorting: criticidade desc, value desc
     const dataBase = new Date(referenceDateStr);
     const critWeight = { CRITICO: 3, ATENCAO: 2, NORMAL: 1 };
@@ -403,7 +412,25 @@ export function OperationalTable({
     });
 
     return res;
-  }, [filteredRows, showResidual, selectedStage, activeCardFilter, referenceDateStr]);
+  }, [filteredRows, paymentRows, showEmPagamento, showResidual, selectedStage, activeCardFilter, referenceDateStr, ordem]);
+
+  const cabecalho = (chave: ChaveOrdemOperacional, rotulo: string, direita = false) => {
+    const ativa = ordem?.chave === chave;
+    const Icone = !ativa ? ArrowUpDown : ordem.direcao === "asc" ? ArrowUp : ArrowDown;
+    return (
+      <button
+        type="button"
+        onClick={() => setOrdem((atual) => proximaOrdem(atual, chave))}
+        title="Ordenar (terceiro clique volta à ordem padrão: criticidade e valor)"
+        className={`inline-flex items-center gap-1 font-medium hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${direita ? "flex-row-reverse" : ""} ${ativa ? "text-text" : ""}`}
+      >
+        {rotulo}
+        <Icone aria-hidden size={11} className={ativa ? "" : "opacity-40"} />
+      </button>
+    );
+  };
+  const ariaSort = (chave: ChaveOrdemOperacional): "ascending" | "descending" | "none" =>
+    ordem?.chave === chave ? (ordem.direcao === "asc" ? "ascending" : "descending") : "none";
 
   const toggleStage = (stage: string) => {
     setSelectedStage((prev) => (prev === stage ? null : stage));
@@ -541,9 +568,17 @@ export function OperationalTable({
       {/* Counters */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         {(Object.keys(stageCounters) as Array<keyof typeof stageCounters>).map((s) => {
-          if (s === 'A_EMITIR') return null;
           const c = stageCounters[s];
           if (!c) return null;
+          if (s === 'A_EMITIR') {
+            // sem RC, não há linhas para filtrar: o contador é só informativo
+            return (
+              <div key={s} title="Parte do delta caixa sem nenhuma RC emitida (sem emissão)" className="px-3 py-2 rounded border border-dashed border-border text-xs text-left text-text">
+                <div className="font-bold">A emitir (sem RC)</div>
+                <div className="text-text-muted text-[10px]">{fmtBRL(c.value)}</div>
+              </div>
+            );
+          }
           const isSelected = selectedStage === s;
           return (
             <button
@@ -601,14 +636,14 @@ export function OperationalTable({
           <thead className="text-text-muted border-b border-border">
             <tr>
               <th className="st-sticky-col p-2 font-medium text-center" style={{ left: 0 }}>Crit.</th>
-              <th className="st-sticky-col st-sticky-edge p-2 font-medium whitespace-nowrap" style={{ left: RC_STICKY_LEFT }}>RC</th>
-              <th className="p-2 font-medium">Projeto / Fornecedor</th>
-              <th className="p-2 font-medium text-right">Valor</th>
-              <th className="p-2 font-medium">Etapa</th>
-              <th className="p-2 font-medium text-right">Dias</th>
-              <th className="p-2 font-medium">Entrega esperada</th>
-              <th className="p-2 font-medium">Próxima ação</th>
-              <th className="p-2 font-medium">Previsão caixa</th>
+              <th aria-sort={ariaSort("rc")} className="st-sticky-col st-sticky-edge p-2 font-medium whitespace-nowrap" style={{ left: RC_STICKY_LEFT }}>{cabecalho("rc", "RC")}</th>
+              <th aria-sort={ariaSort("projeto")} className="p-2 font-medium">{cabecalho("projeto", "Projeto / Fornecedor")}</th>
+              <th aria-sort={ariaSort("valor")} className="p-2 font-medium text-right">{cabecalho("valor", "Valor", true)}</th>
+              <th aria-sort={ariaSort("etapa")} className="p-2 font-medium">{cabecalho("etapa", "Etapa")}</th>
+              <th aria-sort={ariaSort("dias")} className="p-2 font-medium text-right">{cabecalho("dias", "Dias", true)}</th>
+              <th aria-sort={ariaSort("entrega")} className="p-2 font-medium">{cabecalho("entrega", "Entrega esperada")}</th>
+              <th aria-sort={ariaSort("proximaAcao")} className="p-2 font-medium">{cabecalho("proximaAcao", "Próxima ação")}</th>
+              <th aria-sort={ariaSort("previsao")} className="p-2 font-medium">{cabecalho("previsao", "Previsão caixa")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
