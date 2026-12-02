@@ -34,10 +34,13 @@ export function grupoDoEmpenho(row: Pick<OperationalRow, "stage" | "tooltip">): 
 }
 
 /**
- * Por projeto, o delta é coberto nesta ordem: com OC, depois sem OC; o que sobra é sem emissão.
- * Projeto em exceção (EXCECOES_FECHAMENTO): todo o delta vai para `excecao` e sai do risco.
+ * Empenho = compromisso (o mesmo valor do BI): com OC + sem OC, inteiro, sem limitar ao delta.
+ * Sem emissão = parte do delta que nenhum empenho cobre.
+ * Para o risco, o delta é coberto nesta ordem: com OC, depois sem OC (`semOcNoDelta`); o resto é sem emissão.
+ * Projeto em exceção (EXCECOES_FECHAMENTO): o delta vai para `excecao` e sai do risco (o empenho continua visível).
  * Identidades (por projeto e somadas):
- *   deltaBruto   = comOc + semOc + semEmissao + excecao
+ *   compromisso  = comOc + semOc
+ *   deltaBruto   = min(compromisso, deltaBruto) + semEmissao + excecao   (projeto a projeto)
  *   deltaLiquido = deltaBruto − caixaAcimaBg = bg − contabilizado
  */
 export interface FechamentoValores {
@@ -49,21 +52,23 @@ export interface FechamentoValores {
   deltaLiquido: number;
   /** Só a parte positiva: o que falta pagar nos projetos ainda abaixo do BG. */
   deltaBruto: number;
-  /** Parte do delta coberta por empenho com OC (possível). */
+  /** Empenho com OC: OC em aprovação ou aguardando entrega / pagamento (possível). */
   comOc: number;
-  /** Parte do delta coberta por empenho sem OC: RC em aprovação ou OC a emitir (em risco). */
+  /** Empenho sem OC: RC em aprovação ou negociação / emissão de OC. */
   semOc: number;
+  /** Empenho total = comOc + semOc = Compromisso do BI. */
+  compromisso: number;
   /** Parte do delta sem nenhum empenho (risco alto). */
   semEmissao: number;
+  /** Parte do delta coberta só por empenho sem OC (em risco). */
+  semOcNoDelta: number;
   /** Delta de projetos em exceção (fora do risco por decisão de negócio). */
   excecao: number;
-  /** Todo o empenho do projeto (com + sem OC, sem limitar ao delta): bate com o Compromisso do BI. */
-  compromisso: number;
-  /** Empenho acima do delta (antecipação ou 2027). */
+  /** Empenho acima do delta do projeto (antecipação ou 2027). */
   excedente: number;
   /** Contabilizado acima do BG. */
   caixaAcimaBg: number;
-  /** semOc + semEmissao */
+  /** semOcNoDelta + semEmissao */
   emRisco: number;
   projetosAbaixoBg: number;
   projetosAcimaBg: number;
@@ -106,11 +111,11 @@ export interface Fechamento {
 
 const ZERO: FechamentoValores = {
   bg: 0, pago: 0, emPagamento: 0, contabilizado: 0, deltaLiquido: 0, deltaBruto: 0,
-  comOc: 0, semOc: 0, semEmissao: 0, excecao: 0, compromisso: 0, excedente: 0, caixaAcimaBg: 0, emRisco: 0,
+  comOc: 0, semOc: 0, compromisso: 0, semEmissao: 0, semOcNoDelta: 0, excecao: 0, excedente: 0, caixaAcimaBg: 0, emRisco: 0,
   projetosAbaixoBg: 0, projetosAcimaBg: 0,
 };
 
-/** Aloca o delta do projeto: com OC primeiro, depois sem OC; o resto é sem emissão. */
+/** Empenho inteiro por etapa; o delta é coberto primeiro pelo com OC, depois pelo sem OC; o resto é sem emissão. */
 export function valoresDoProjeto(
   p: Pick<ProjetoBase, "orcamento2026" | "realizado2026" | "emPagamento2026">,
   empenhoComOc: number,
@@ -122,11 +127,10 @@ export function valoresDoProjeto(
   const contabilizado = pago + emPagamento;
   const deltaLiquido = bg - contabilizado;
   const deltaBruto = Math.max(0, deltaLiquido);
-  const comOcPos = Math.max(0, empenhoComOc);
-  const semOcPos = Math.max(0, empenhoSemOc);
-  const comOc = Math.min(comOcPos, deltaBruto);
-  const semOc = Math.min(semOcPos, deltaBruto - comOc);
-  const semEmissao = deltaBruto - comOc - semOc;
+  const compromisso = empenhoComOc + empenhoSemOc;
+  const cobertoComOc = Math.min(Math.max(0, empenhoComOc), deltaBruto);
+  const semOcNoDelta = Math.min(Math.max(0, empenhoSemOc), deltaBruto - cobertoComOc);
+  const semEmissao = deltaBruto - cobertoComOc - semOcNoDelta;
   return {
     bg,
     pago,
@@ -134,30 +138,23 @@ export function valoresDoProjeto(
     contabilizado,
     deltaLiquido,
     deltaBruto,
-    comOc,
-    semOc,
+    comOc: empenhoComOc,
+    semOc: empenhoSemOc,
+    compromisso,
     semEmissao,
+    semOcNoDelta,
     excecao: 0,
-    compromisso: empenhoComOc + empenhoSemOc,
-    excedente: comOcPos + semOcPos - comOc - semOc,
+    excedente: Math.max(0, compromisso - deltaBruto),
     caixaAcimaBg: Math.max(0, -deltaLiquido),
-    emRisco: semOc + semEmissao,
+    emRisco: semOcNoDelta + semEmissao,
     projetosAbaixoBg: deltaLiquido > 0 ? 1 : 0,
     projetosAcimaBg: deltaLiquido < 0 ? 1 : 0,
   };
 }
 
-/** Projeto em exceção: o delta inteiro vira `excecao`; todo o empenho fica como excedente. */
+/** Projeto em exceção: o delta inteiro vira `excecao` e sai do risco; o empenho continua como está. */
 export function comoExcecao(v: FechamentoValores): FechamentoValores {
-  return {
-    ...v,
-    comOc: 0,
-    semOc: 0,
-    semEmissao: 0,
-    excecao: v.deltaBruto,
-    excedente: v.excedente + v.comOc + v.semOc,
-    emRisco: 0,
-  };
+  return { ...v, semEmissao: 0, semOcNoDelta: 0, excecao: v.deltaBruto, emRisco: 0 };
 }
 
 export function somarValores(itens: FechamentoValores[]): FechamentoValores {
@@ -220,21 +217,21 @@ export type Severidade = "ALTA" | "MEDIA" | "BAIXA";
 
 export const ROTULO_SEVERIDADE: Record<Severidade, string> = { ALTA: "Alta", MEDIA: "Média", BAIXA: "Baixa" };
 
-/** Alta: sem emissão a partir do limiar · Média: só sem OC a partir do limiar · Baixa: abaixo disso. */
-export function severidadeDe(v: Pick<FechamentoValores, "semEmissao" | "semOc">, limiar = LIMIAR_OFENSOR): Severidade {
+/** Alta: sem emissão a partir do limiar · Média: delta coberto só por sem OC a partir do limiar · Baixa: abaixo disso. */
+export function severidadeDe(v: Pick<FechamentoValores, "semEmissao" | "semOcNoDelta">, limiar = LIMIAR_OFENSOR): Severidade {
   if (v.semEmissao >= limiar) return "ALTA";
-  if (v.semOc >= limiar) return "MEDIA";
+  if (v.semOcNoDelta >= limiar) return "MEDIA";
   return "BAIXA";
 }
 
 /** Ordem da reunião: sem emissão ↓, sem OC ↓, delta bruto ↓. */
 export function ordenarGerencias<T extends FechamentoValores>(xs: T[]): T[] {
-  return [...xs].sort((a, b) => b.semEmissao - a.semEmissao || b.semOc - a.semOc || b.deltaBruto - a.deltaBruto);
+  return [...xs].sort((a, b) => b.semEmissao - a.semEmissao || b.semOcNoDelta - a.semOcNoDelta || b.deltaBruto - a.deltaBruto);
 }
 
 function motivoDe(v: FechamentoValores, acc: EmpenhoDoProjeto | undefined): MotivoOfensor | null {
   if (v.emRisco <= 0) return null;
-  if (v.semEmissao >= v.semOc) return "SEM_EMISSAO";
+  if (v.semEmissao >= v.semOcNoDelta) return "SEM_EMISSAO";
   const rc = acc?.semOcPorEtapa.RC_APROVACAO ?? 0;
   const neg = acc?.semOcPorEtapa.NEGOCIACAO ?? 0;
   return rc > neg ? "RC_APROVACAO" : "NEGOCIACAO";

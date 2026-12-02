@@ -45,9 +45,11 @@ export function PainelFechamento({ projeto: p, onFechar, onAbrirProjeto, onVerRc
             {p.deltaBruto > 0 && <BarraEmpenho valores={p} altura="h-3" />}
             <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
               {linha("Delta caixa", p.deltaLiquido, "font-bold")}
-              {linha("Com OC · possível", p.comOc)}
-              {linha("Sem OC · em risco", p.semOc, "text-warn")}
-              {linha("Sem emissão · risco alto", p.semEmissao, "text-crit")}
+              {linha("Empenho (compromisso)", p.compromisso, "font-semibold")}
+              {linha("· com OC", p.comOc, "pl-3 text-text-muted")}
+              {linha("· sem OC", p.semOc, "pl-3 text-warn")}
+              {linha("Sem emissão · delta sem empenho", p.semEmissao, "text-crit")}
+              {p.semOcNoDelta > 0 && linha("Delta coberto só por sem OC", p.semOcNoDelta, "text-warn")}
               {p.excecao > 0 && linha("Exceção · fora do risco", p.excecao, "text-text-muted")}
               {p.excedente > 0 && linha("Empenho acima do delta", p.excedente, "text-text-faint")}
             </div>

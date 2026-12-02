@@ -13,33 +13,46 @@ interface FechamentoCardProps {
   dataFechamento: string;
 }
 
-const SEGMENTOS_EMPENHO = [
-  { chave: "comOc", rotulo: "Com OC", nota: "possível", cor: "#2F6BFF", barra: "bg-info", texto: "text-text" },
-  { chave: "semOc", rotulo: "Sem OC", nota: "em risco", cor: "#F5A524", barra: "bg-warn", texto: "text-warn" },
-  { chave: "semEmissao", rotulo: "Sem emissão", nota: "risco alto", cor: "#EF4444", barra: "bg-crit", texto: "text-crit" },
-  { chave: "excecao", rotulo: "Exceção", nota: "fora do risco", cor: "#64748B", barra: "bg-slate-500", texto: "text-text-muted" },
-] as const;
+type Segmento = { chave: string; rotulo: string; cor: string; barra: string; texto: string; valor: (v: FechamentoValores) => number };
+
+const COM_OC = { chave: "comOc", rotulo: "Com OC", cor: "#2F6BFF", barra: "bg-info", texto: "text-text" };
+const SEM_OC = { chave: "semOc", rotulo: "Sem OC", cor: "#F5A524", barra: "bg-warn", texto: "text-warn" };
+const SEM_EMISSAO = { chave: "semEmissao", rotulo: "Sem emissão", cor: "#EF4444", barra: "bg-crit", texto: "text-crit" };
+const EXCECAO = { chave: "excecao", rotulo: "Exceção", cor: "#64748B", barra: "bg-slate-500", texto: "text-text-muted" };
+
+/** Rosca do card: o empenho (= compromisso) dividido por etapa. */
+const SEGMENTOS_EMPENHO: Segmento[] = [
+  { ...COM_OC, valor: (v) => v.comOc },
+  { ...SEM_OC, valor: (v) => v.semOc },
+];
+
+/** Barra do painel: como o delta do projeto é coberto (com OC primeiro, depois sem OC; o resto é sem emissão). */
+const SEGMENTOS_DELTA: Segmento[] = [
+  { ...COM_OC, rotulo: "Coberto com OC", valor: (v) => v.deltaBruto - v.semOcNoDelta - v.semEmissao - v.excecao },
+  { ...SEM_OC, rotulo: "Coberto só sem OC", valor: (v) => v.semOcNoDelta },
+  { ...SEM_EMISSAO, valor: (v) => v.semEmissao },
+  { ...EXCECAO, valor: (v) => v.excecao },
+];
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-const segmentosVisiveis = (v: FechamentoValores) => SEGMENTOS_EMPENHO.filter((s) => s.chave !== "excecao" || v.excecao > 0);
 
-/** Barra segmentada Com OC · Sem OC · Sem emissão (· Exceção) sobre o delta bruto. Usada no painel da gerência. */
+/** Barra segmentada do delta bruto: coberto com OC · só sem OC · sem emissão (· exceção). Usada no painel do projeto. */
 export function BarraEmpenho({ valores, altura = "h-7" }: { valores: FechamentoValores; altura?: string }) {
   const base = valores.deltaBruto;
   const fracao = (v: number) => (base > 0 ? Math.max(0, v) / base : 0);
-  const segs = segmentosVisiveis(valores);
+  const segs = SEGMENTOS_DELTA.filter((s) => s.valor(valores) > 0);
   return (
     <div
       role="img"
-      aria-label={segs.map((s) => `${s.rotulo} ${fmtPct(fracao(valores[s.chave]), 0)}`).join(", ")}
+      aria-label={segs.map((s) => `${s.rotulo} ${fmtPct(fracao(s.valor(valores)), 0)}`).join(", ")}
       className={`flex ${altura} w-full gap-0.5 overflow-hidden rounded-md bg-card-alt`}
     >
       {segs.map((s) => (
         <div
           key={s.chave}
-          title={`${s.rotulo}: ${fmtMilhoes(valores[s.chave])} (${fmtPct(fracao(valores[s.chave]), 0)})`}
+          title={`${s.rotulo}: ${fmtMilhoes(s.valor(valores))} (${fmtPct(fracao(s.valor(valores)), 0)})`}
           className={s.barra}
-          style={{ width: `${fracao(valores[s.chave]) * 100}%` }}
+          style={{ width: `${fracao(s.valor(valores)) * 100}%` }}
         />
       ))}
     </div>
@@ -50,11 +63,11 @@ const RAIO = 40;
 const CIRCUNFERENCIA = 2 * Math.PI * RAIO;
 const FOLGA = 1.5;
 
-/** Rosca discreta da gestão do empenho, com o delta bruto no centro. */
+/** Rosca discreta da gestão do empenho, com o empenho total (= compromisso) no centro. */
 function RoscaEmpenho({ valores }: { valores: FechamentoValores }) {
-  const base = valores.deltaBruto;
-  const segs = segmentosVisiveis(valores);
-  const fracoes = segs.map((s) => (base > 0 ? Math.max(0, valores[s.chave]) / base : 0));
+  const segs = SEGMENTOS_EMPENHO;
+  const base = segs.reduce((soma, s) => soma + Math.max(0, s.valor(valores)), 0);
+  const fracoes = segs.map((s) => (base > 0 ? Math.max(0, s.valor(valores)) / base : 0));
   return (
     <div className="relative h-[104px] w-[104px] shrink-0">
       <svg
@@ -81,14 +94,14 @@ function RoscaEmpenho({ valores }: { valores: FechamentoValores }) {
               strokeDasharray={`${comprimento} ${CIRCUNFERENCIA}`}
               strokeDashoffset={-inicio}
             >
-              <title>{`${s.rotulo}: ${fmtMilhoes(valores[s.chave])} (${fmtPct(f, 0)})`}</title>
+              <title>{`${s.rotulo}: ${fmtMilhoes(s.valor(valores))} (${fmtPct(f, 0)})`}</title>
             </circle>
           );
         })}
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-sm font-bold tabular-nums">{fmtMilhoes(base)}</span>
-        <span className="text-[10px] text-text-faint">bruto</span>
+        <span className="text-sm font-bold tabular-nums">{fmtMilhoes(valores.compromisso)}</span>
+        <span className="text-[10px] text-text-faint">empenho</span>
       </div>
     </div>
   );
@@ -98,12 +111,12 @@ function InfoFechamento({ total }: { total: FechamentoValores }) {
   const linhas = [
     "Contabilizado = pago + em pagamento.",
     `Delta líquido = orçamento − contabilizado (${fmtMilhoes(total.deltaLiquido)}). Delta bruto = só o que falta nos projetos abaixo do BG (${fmtMilhoes(total.deltaBruto)}).`,
-    "Gestão do empenho pela etapa, projeto a projeto: primeiro o empenho com OC, depois o sem OC; o que sobra é sem emissão.",
+    `Empenho = compromisso em aberto (Compromisso Conecta), o mesmo valor do BI: ${fmtMilhoes(total.compromisso)}. Inclui compromissos residuais.`,
     "Com OC: OC em aprovação ou aguardando entrega / pagamento. Sem OC: RC em aprovação ou negociação / emissão de OC.",
-    `Compromisso = todo o saldo em aberto (Compromisso Conecta), igual ao BI: ${fmtMilhoes(total.compromisso)}. Compromissos residuais (fechados, sem pagamento ou com entrega antiga) também contam.`,
+    `Sem emissão: parte do delta que nenhum empenho cobre, projeto a projeto (${fmtMilhoes(total.semEmissao)}). Em projeto onde só há empenho sem OC cobrindo o delta, essa parte também conta como risco.`,
+    `Empenho acima do delta do próprio projeto (antecipação ou 2027): ${fmtMilhoes(total.excedente)}. É o "A emitir" negativo do BI, calculado por projeto.`,
+    ...(total.excecao > 0 ? [`Exceção: ${fmtMilhoes(total.excecao)} de delta de projetos tirados do risco por decisão de negócio (config/fechamentoExcecoes.ts).`] : []),
     "Não usa as decisões da curadoria.",
-    ...(total.excecao > 0 ? [`Exceção: ${fmtMilhoes(total.excecao)} de projetos tirados do risco por decisão de negócio (lista em config/fechamentoExcecoes.ts).`] : []),
-    `Compromisso acima do delta do projeto (antecipação ou 2027): ${fmtMilhoes(total.compromisso - total.comOc - total.semOc)}. O BI mostra o mesmo efeito no "A emitir" negativo, mas somado no total.`,
   ];
   return (
     <ul className="flex flex-col gap-1">
@@ -112,25 +125,13 @@ function InfoFechamento({ total }: { total: FechamentoValores }) {
   );
 }
 
-/** Compromisso do BI dividido entre o que cobre o delta e o que fica acima dele. */
-function ResumoCompromisso({ total }: { total: FechamentoValores }) {
-  const cobre = total.comOc + total.semOc;
-  const acima = total.compromisso - cobre;
+function LinhaLegenda({ seg, valor }: { seg: Omit<Segmento, "valor">; valor: number }) {
   return (
-    <dl className="mt-1 flex flex-col gap-0.5 border-t border-border-subtle pt-1.5 text-xs text-text-muted">
-      <div className="flex items-center gap-1.5">
-        <dt>Compromisso</dt>
-        <dd className="ml-auto pl-3 font-bold tabular-nums text-text">{fmtMilhoes(total.compromisso)}</dd>
-      </div>
-      <div className="flex items-center gap-1.5 pl-2">
-        <dt>cobre o delta</dt>
-        <dd className="ml-auto pl-3 tabular-nums">{fmtMilhoes(cobre)}</dd>
-      </div>
-      <div className="flex items-center gap-1.5 pl-2" title="Compromisso acima do delta do próprio projeto: antecipação ou caixa 2027.">
-        <dt>acima do delta</dt>
-        <dd className="ml-auto pl-3 tabular-nums">{fmtMilhoes(acima)}</dd>
-      </div>
-    </dl>
+    <li className="flex items-center gap-1.5 text-text-muted">
+      <span aria-hidden className={`h-2 w-2 shrink-0 rounded-sm ${seg.barra}`} />
+      <span>{seg.rotulo}</span>
+      <b className={`ml-auto pl-3 tabular-nums ${seg.texto}`}>{fmtMilhoes(valor)}</b>
+    </li>
   );
 }
 
@@ -199,15 +200,18 @@ export function FechamentoCard({ total, modo, onModo, dias, dataFechamento }: Fe
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-text-muted">Gestão do empenho</p>
             <ul className="flex flex-col gap-0.5 text-xs">
-              {segmentosVisiveis(total).map((s) => (
-                <li key={s.chave} className="flex items-center gap-1.5 text-text-muted">
-                  <span aria-hidden className={`h-2 w-2 shrink-0 rounded-sm ${s.barra}`} />
-                  <span>{s.rotulo}</span>
-                  <b className={`ml-auto pl-3 tabular-nums ${s.texto}`}>{fmtMilhoes(total[s.chave])}</b>
-                </li>
-              ))}
+              <LinhaLegenda seg={COM_OC} valor={total.comOc} />
+              <LinhaLegenda seg={SEM_OC} valor={total.semOc} />
+              <li className="flex items-center gap-1.5 border-t border-border-subtle pt-0.5 text-text-muted">
+                <span>Empenho total</span>
+                <b className="ml-auto pl-3 tabular-nums text-text">{fmtMilhoes(total.compromisso)}</b>
+              </li>
             </ul>
-            <ResumoCompromisso total={total} />
+            <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-text-muted">Delta sem empenho</p>
+            <ul className="flex flex-col gap-0.5 text-xs">
+              <LinhaLegenda seg={SEM_EMISSAO} valor={total.semEmissao} />
+              {total.excecao > 0 && <LinhaLegenda seg={EXCECAO} valor={total.excecao} />}
+            </ul>
           </div>
         </section>
       </div>

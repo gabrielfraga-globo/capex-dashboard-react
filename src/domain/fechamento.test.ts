@@ -61,11 +61,14 @@ describe("grupoDoEmpenho", () => {
 });
 
 describe("buildFechamento: identidades", () => {
-  it("delta bruto = com OC + sem OC + sem emissão, por projeto e no total", () => {
-    for (const p of [...f.porProjeto, f.total]) perto(p.deltaBruto, p.comOc + p.semOc + p.semEmissao + p.excecao);
+  it("empenho = com OC + sem OC (inteiro); delta bruto = coberto com OC + coberto só sem OC + sem emissão", () => {
+    for (const p of [...f.porProjeto, f.total]) perto(p.compromisso, p.comOc + p.semOc);
+    for (const p of f.porProjeto) perto(p.deltaBruto, Math.min(Math.max(0, p.comOc), p.deltaBruto) + p.semOcNoDelta + p.semEmissao + p.excecao);
     perto(f.total.deltaBruto, 1_800_000);
-    perto(f.total.comOc, 500_000);
-    perto(f.total.semOc, 650_000);
+    perto(f.total.comOc, 600_000);
+    perto(f.total.semOc, 730_000);
+    perto(f.total.compromisso, 1_330_000);
+    perto(f.total.semOcNoDelta, 650_000);
     perto(f.total.semEmissao, 650_000);
   });
 
@@ -98,8 +101,9 @@ describe("buildFechamento: alocação por projeto", () => {
 
   it("empenho acima do delta vira excedente; em pagamento não conta", () => {
     const b = f.porProjeto[1];
-    perto(b.comOc, 400_000);
-    perto(b.semOc, 0);
+    perto(b.comOc, 500_000);
+    perto(b.semOc, 80_000);
+    perto(b.semOcNoDelta, 0);
     perto(b.excedente, 180_000);
     perto(b.compromisso, 580_000);
     expect(b.motivo).toBeNull();
@@ -113,8 +117,10 @@ describe("buildFechamento: alocação por projeto", () => {
     const z = r.porProjeto[0];
     perto(z.compromisso, 620_000);
     perto(z.comOc, 120_000);
-    perto(z.semOc, 180_000);
-    perto(z.compromisso - z.comOc - z.semOc, 320_000);
+    perto(z.semOc, 500_000);
+    perto(z.semOcNoDelta, 180_000);
+    perto(z.semEmissao, 0);
+    perto(z.excedente, 320_000);
   });
 
   it("ignora a curadoria: RC marcada Não ocorre continua contando pela etapa", () => {
@@ -137,10 +143,11 @@ describe("buildFechamento: alocação por projeto", () => {
     expect(g.motivo).toBeNull();
   });
 
-  it("valoresDoProjeto não deixa empenho negativo reduzir a cobertura", () => {
+  it("valoresDoProjeto mostra o empenho negativo como veio, mas ele não reduz a cobertura", () => {
     const v = valoresDoProjeto({ orcamento2026: 100, realizado2026: 0, emPagamento2026: 0 }, -50, 30);
-    perto(v.comOc, 0);
-    perto(v.semOc, 30);
+    perto(v.comOc, -50);
+    perto(v.compromisso, -20);
+    perto(v.semOcNoDelta, 30);
     perto(v.semEmissao, 70);
   });
 });
@@ -149,9 +156,9 @@ describe("ordem e ofensores", () => {
   it("gerências por sem emissão, depois sem OC, depois delta", () => {
     const base = valoresDoProjeto({ orcamento2026: 0, realizado2026: 0, emPagamento2026: 0 }, 0, 0);
     const xs = ordenarGerencias([
-      { ...base, semEmissao: 1, semOc: 9, deltaBruto: 1, nome: "a" },
-      { ...base, semEmissao: 2, semOc: 0, deltaBruto: 0, nome: "b" },
-      { ...base, semEmissao: 1, semOc: 9, deltaBruto: 5, nome: "c" },
+      { ...base, semEmissao: 1, semOcNoDelta: 9, deltaBruto: 1, nome: "a" },
+      { ...base, semEmissao: 2, semOcNoDelta: 0, deltaBruto: 0, nome: "b" },
+      { ...base, semEmissao: 1, semOcNoDelta: 9, deltaBruto: 5, nome: "c" },
     ]);
     expect(xs.map((x) => x.nome)).toEqual(["b", "c", "a"]);
     expect(f.porGerencia[0].gerencia).toBe("Pós");
@@ -174,9 +181,9 @@ describe("diasAteFechamento", () => {
 
 describe("severidadeDe", () => {
   it("alta com sem emissão a partir de 100 mil, média só com sem OC, baixa abaixo", () => {
-    expect(severidadeDe({ semEmissao: 100_000, semOc: 0 })).toBe("ALTA");
-    expect(severidadeDe({ semEmissao: 99_999, semOc: 100_000 })).toBe("MEDIA");
-    expect(severidadeDe({ semEmissao: 90_000, semOc: 5_000 })).toBe("BAIXA");
+    expect(severidadeDe({ semEmissao: 100_000, semOcNoDelta: 0 })).toBe("ALTA");
+    expect(severidadeDe({ semEmissao: 99_999, semOcNoDelta: 100_000 })).toBe("MEDIA");
+    expect(severidadeDe({ semEmissao: 90_000, semOcNoDelta: 5_000 })).toBe("BAIXA");
     expect(f.porGerencia.map((g) => severidadeDe(g))).toEqual(["ALTA", "ALTA"]);
   });
 });
@@ -187,11 +194,11 @@ describe("exceções", () => {
     const a = fx.porProjeto[0];
     perto(a.excecao, 600_000);
     perto(a.emRisco, 0);
-    perto(a.comOc + a.semOc + a.semEmissao, 0);
-    perto(a.excedente, 300_000);
+    perto(a.semOcNoDelta + a.semEmissao, 0);
+    perto(a.compromisso, 300_000);
     expect(a.motivo).toBeNull();
     expect(a.excecaoMotivo).toBe("pago fora do sistema");
-    perto(fx.total.deltaBruto, fx.total.comOc + fx.total.semOc + fx.total.semEmissao + fx.total.excecao);
+    perto(fx.total.compromisso, f.total.compromisso);
     perto(fx.total.deltaLiquido, f.total.deltaLiquido);
     expect(ofensoresDe(fx, null).map((p) => p.projeto)).toEqual(["Epsilon", "Delta"]);
   });

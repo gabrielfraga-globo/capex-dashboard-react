@@ -129,7 +129,7 @@ export function RiscoGerenciaTable({ gerencias, total, modo, projetosDe, onAbrir
                   visiveis.map((p) => <LinhaProjeto key={p.indice} p={p} modo={modo} onAbrir={onAbrirProjeto} recuo />)}
                 {aberta && projetos.length > LIMITE_DRILL && (
                   <tr className="border-b border-border-subtle">
-                    <td colSpan={9} className="py-1.5 pl-8">
+                    <td colSpan={10} className="py-1.5 pl-8">
                       <button
                         type="button"
                         onClick={() => setCompletas((s) => alternar(s, g.gerencia))}
@@ -153,8 +153,8 @@ export function RiscoGerenciaTable({ gerencias, total, modo, projetosDe, onAbrir
         </tfoot>
       </table>
       <p className="mt-2 text-[11px] text-text-faint">
-        R$ milhões · contabilizado = pago + em pagamento · sem emissão = parte do delta sem nenhuma RC emitida.
-        Severidade: alta com sem emissão a partir de R$ 100 mil · média só com sem OC a partir de R$ 100 mil · baixa abaixo disso.
+        R$ milhões · contabilizado = pago + em pagamento · empenho = compromisso em aberto (com OC + sem OC), igual ao BI · sem emissão = parte do delta que nenhum empenho cobre.
+        Severidade: alta com sem emissão a partir de R$ 100 mil · média quando só empenho sem OC cobre R$ 100 mil ou mais do delta · baixa abaixo disso.
         {total.excecao > 0 && ` O delta inclui ${mi(total.excecao)} de projetos tirados do risco por exceção.`}
       </p>
     </div>
