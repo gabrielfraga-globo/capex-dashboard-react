@@ -15,7 +15,9 @@ export const LIMIAR_OFENSOR = 100_000;
  * Não usa nenhuma decisão da curadoria (decisão de 01/12: os times ainda não editaram).
  *   COM_OC: OC em aprovação ou aguardando entrega / pagamento → possível
  *   SEM_OC: RC em aprovação ou negociação / emissão de OC      → em risco
- * Etapa desconhecida, residual e em pagamento ficam de fora (em pagamento já está no contabilizado).
+ * Residual e etapa desconhecida também contam (decisão de 02/12: empenho = compromisso do BI);
+ * vão para com OC se a linha tem OC, senão para sem OC.
+ * Fora: cancelado e em pagamento (em pagamento já está no contabilizado).
  */
 export type GrupoEmpenho = "COM_OC" | "SEM_OC";
 
@@ -23,6 +25,11 @@ export function grupoDoEmpenho(row: Pick<OperationalRow, "stage" | "tooltip">): 
   const etapa = displayStage(row);
   if (etapa === "OC_APROVACAO" || etapa === "AGUARDANDO") return "COM_OC";
   if (etapa === "RC_APROVACAO" || etapa === "NEGOCIACAO") return "SEM_OC";
+  if (row.stage === "RESIDUAL" || row.stage === "DESCONHECIDA" || row.stage === "E0") {
+    const status = row.tooltip?.statusCompromisso?.trim().toUpperCase() || "";
+    if (status === "CANCELLED") return null;
+    return row.tooltip?.oc?.trim() ? "COM_OC" : "SEM_OC";
+  }
   return null;
 }
 
@@ -50,6 +57,8 @@ export interface FechamentoValores {
   semEmissao: number;
   /** Delta de projetos em exceção (fora do risco por decisão de negócio). */
   excecao: number;
+  /** Todo o empenho do projeto (com + sem OC, sem limitar ao delta): bate com o Compromisso do BI. */
+  compromisso: number;
   /** Empenho acima do delta (antecipação ou 2027). */
   excedente: number;
   /** Contabilizado acima do BG. */
@@ -97,7 +106,7 @@ export interface Fechamento {
 
 const ZERO: FechamentoValores = {
   bg: 0, pago: 0, emPagamento: 0, contabilizado: 0, deltaLiquido: 0, deltaBruto: 0,
-  comOc: 0, semOc: 0, semEmissao: 0, excecao: 0, excedente: 0, caixaAcimaBg: 0, emRisco: 0,
+  comOc: 0, semOc: 0, semEmissao: 0, excecao: 0, compromisso: 0, excedente: 0, caixaAcimaBg: 0, emRisco: 0,
   projetosAbaixoBg: 0, projetosAcimaBg: 0,
 };
 
@@ -129,6 +138,7 @@ export function valoresDoProjeto(
     semOc,
     semEmissao,
     excecao: 0,
+    compromisso: empenhoComOc + empenhoSemOc,
     excedente: comOcPos + semOcPos - comOc - semOc,
     caixaAcimaBg: Math.max(0, -deltaLiquido),
     emRisco: semOc + semEmissao,

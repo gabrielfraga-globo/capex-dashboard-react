@@ -100,14 +100,37 @@ function InfoFechamento({ total }: { total: FechamentoValores }) {
     `Delta líquido = orçamento − contabilizado (${fmtMilhoes(total.deltaLiquido)}). Delta bruto = só o que falta nos projetos abaixo do BG (${fmtMilhoes(total.deltaBruto)}).`,
     "Gestão do empenho pela etapa, projeto a projeto: primeiro o empenho com OC, depois o sem OC; o que sobra é sem emissão.",
     "Com OC: OC em aprovação ou aguardando entrega / pagamento. Sem OC: RC em aprovação ou negociação / emissão de OC.",
+    `Compromisso = todo o saldo em aberto (Compromisso Conecta), igual ao BI: ${fmtMilhoes(total.compromisso)}. Compromissos residuais (fechados, sem pagamento ou com entrega antiga) também contam.`,
     "Não usa as decisões da curadoria.",
     ...(total.excecao > 0 ? [`Exceção: ${fmtMilhoes(total.excecao)} de projetos tirados do risco por decisão de negócio (lista em config/fechamentoExcecoes.ts).`] : []),
-    `Empenho acima do delta (antecipação ou 2027): ${fmtMilhoes(total.excedente)}.`,
+    `Compromisso acima do delta do projeto (antecipação ou 2027): ${fmtMilhoes(total.compromisso - total.comOc - total.semOc)}. O BI mostra o mesmo efeito no "A emitir" negativo, mas somado no total.`,
   ];
   return (
     <ul className="flex flex-col gap-1">
       {linhas.map((l) => <li key={l}>{l}</li>)}
     </ul>
+  );
+}
+
+/** Compromisso do BI dividido entre o que cobre o delta e o que fica acima dele. */
+function ResumoCompromisso({ total }: { total: FechamentoValores }) {
+  const cobre = total.comOc + total.semOc;
+  const acima = total.compromisso - cobre;
+  return (
+    <dl className="mt-1 flex flex-col gap-0.5 border-t border-border-subtle pt-1.5 text-xs text-text-muted">
+      <div className="flex items-center gap-1.5">
+        <dt>Compromisso</dt>
+        <dd className="ml-auto pl-3 font-bold tabular-nums text-text">{fmtMilhoes(total.compromisso)}</dd>
+      </div>
+      <div className="flex items-center gap-1.5 pl-2">
+        <dt>cobre o delta</dt>
+        <dd className="ml-auto pl-3 tabular-nums">{fmtMilhoes(cobre)}</dd>
+      </div>
+      <div className="flex items-center gap-1.5 pl-2" title="Compromisso acima do delta do próprio projeto: antecipação ou caixa 2027.">
+        <dt>acima do delta</dt>
+        <dd className="ml-auto pl-3 tabular-nums">{fmtMilhoes(acima)}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -184,6 +207,7 @@ export function FechamentoCard({ total, modo, onModo, dias, dataFechamento }: Fe
                 </li>
               ))}
             </ul>
+            <ResumoCompromisso total={total} />
           </div>
         </section>
       </div>

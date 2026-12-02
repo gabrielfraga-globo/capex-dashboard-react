@@ -40,7 +40,7 @@ const linhas: OperationalRow[] = [
   mkLinha({ Beta: 350_000 }, "E4", { subState: "E4_ATRASADO" }),
   mkLinha({ Beta: 150_000 }, "E6"),
   mkLinha({ Beta: 80_000 }, "E1"),
-  mkLinha({ Beta: 999_000 }, "DESCONHECIDA"),
+  mkLinha({ Beta: 999_000 }, "E7"),
   mkLinha({ Delta: 50_000 }, "E2", { classification: "NAO_OCORRE", isClassificationConfirmed: true }),
   mkLinha({ Epsilon: 300_000 }, "E1", { owner: "Aprovador X" }),
   mkLinha({ Epsilon: 100_000 }, "E2"),
@@ -54,7 +54,9 @@ describe("grupoDoEmpenho", () => {
     const g = (stage: string, statusCompromisso = "") => grupoDoEmpenho({ stage, tooltip: { statusRc: "", statusCompromisso, oc: "", comprador: "", dataPrometida: "" } });
     expect(["E3", "E4", "E5", "E6"].map((s) => g(s))).toEqual(["COM_OC", "COM_OC", "COM_OC", "COM_OC"]);
     expect([g("E1"), g("E2"), g("E4", "INCOMPLETE")]).toEqual(["SEM_OC", "SEM_OC", "SEM_OC"]);
-    expect([g("E7"), g("DESCONHECIDA"), g("RESIDUAL"), g("E4", "CANCELLED")]).toEqual([null, null, null, null]);
+    expect([g("E7"), g("E4", "CANCELLED"), g("RESIDUAL", "CANCELLED")]).toEqual([null, null, null]);
+    const comOc = (stage: string) => grupoDoEmpenho({ stage, tooltip: { statusRc: "", statusCompromisso: "CLOSED", oc: "OC1", comprador: "", dataPrometida: "" } });
+    expect([g("RESIDUAL"), g("DESCONHECIDA"), comOc("RESIDUAL")]).toEqual(["SEM_OC", "SEM_OC", "COM_OC"]);
   });
 });
 
@@ -94,12 +96,25 @@ describe("buildFechamento: alocação por projeto", () => {
     expect(a.proximaAcao).toBe("Cobrar cotação");
   });
 
-  it("empenho acima do delta vira excedente; etapa desconhecida não conta", () => {
+  it("empenho acima do delta vira excedente; em pagamento não conta", () => {
     const b = f.porProjeto[1];
     perto(b.comOc, 400_000);
     perto(b.semOc, 0);
     perto(b.excedente, 180_000);
+    perto(b.compromisso, 580_000);
     expect(b.motivo).toBeNull();
+  });
+
+  it("compromisso residual conta no empenho, como o Compromisso do BI", () => {
+    const r = buildFechamento([mkProjeto("Zeta", "Pós", "Wagner", 300_000, 0, 0)], [
+      mkLinha({ Zeta: 120_000 }, "RESIDUAL", { isResidual: true, tooltip: { statusRc: "", statusCompromisso: "CLOSED FOR RECEIVING", oc: "OC9", comprador: "", dataPrometida: "" } }),
+      mkLinha({ Zeta: 500_000 }, "E2"),
+    ], 100_000, []);
+    const z = r.porProjeto[0];
+    perto(z.compromisso, 620_000);
+    perto(z.comOc, 120_000);
+    perto(z.semOc, 180_000);
+    perto(z.compromisso - z.comOc - z.semOc, 320_000);
   });
 
   it("ignora a curadoria: RC marcada Não ocorre continua contando pela etapa", () => {
