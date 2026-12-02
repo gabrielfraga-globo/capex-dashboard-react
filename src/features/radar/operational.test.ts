@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildOperationalRows, buildPipelineCounters, buildClassificationPayload } from "./operational";
+import { buildOperationalRows, buildPipelineCounters, buildClassificationPayload, ehPagamentoParcial } from "./operational";
 import bundleData from "./__fixtures__/radar-bundle-2026-09-25T16-51-32Z.json";
 import type { CommitmentSourceBundle, CurationMap } from "./types";
 import { deriveStage, commitmentLineToStageInput } from "./stage";
@@ -174,5 +174,20 @@ describe("suggestClassification", () => {
     expect(suggestClassification(row("E4", "2026-11-13", "E4_ATRASADO"), 2026)).toBe("EM_RISCO");
     expect(suggestClassification(row("E4", "2026-11-13"), 2026)).toBe("CAIXA_26");
     expect(suggestClassification(row("E5", null), 2026)).toBe("CAIXA_27");
+  });
+});
+
+describe("pagamento parcial", () => {
+  it("marca a RC com parte paga e saldo em aberto, sem mexer nos contadores de etapa", () => {
+    const bundle = bundleData as unknown as CommitmentSourceBundle;
+    const base = buildOperationalRows(bundle, {}, "2026-12-02");
+    const alvo = base.find((r) => !r.isResidual && r.value > 0)!;
+    const comPago = { ...bundle, payments: { ...(bundle.payments ?? { generatedFrom: "Realizado_Detalhado.csv", inPayment: [], totals: { paid: 0, pending: 0, inPaymentLines: 0, inPaymentRcs: 0, withoutRcLines: 0, withoutRcValue: 0 } }), paidByRc: { [alvo.rc]: 1234.5 } } } as CommitmentSourceBundle;
+    const rows = buildOperationalRows(comPago, {}, "2026-12-02");
+    const linha = rows.find((r) => r.rc === alvo.rc)!;
+    expect(linha.paidToDate).toBe(1234.5);
+    expect(ehPagamentoParcial(linha)).toBe(true);
+    expect(rows.filter(ehPagamentoParcial).map((r) => r.rc)).toEqual([alvo.rc]);
+    expect(buildPipelineCounters(rows).byStage).toEqual(buildPipelineCounters(base).byStage);
   });
 });

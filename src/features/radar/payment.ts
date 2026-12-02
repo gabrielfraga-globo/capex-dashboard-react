@@ -192,6 +192,11 @@ export function buildPaymentsSection(records: PaymentRecord[]): PaymentsSection 
   }
 
   const inPayment = records.filter((record) => record.pending !== 0);
+  const paidByRc: Record<string, number> = {};
+  for (const record of records) {
+    if (!record.rc || record.paid === 0) continue;
+    paidByRc[record.rc] = Math.round(((paidByRc[record.rc] ?? 0) + record.paid) * 100) / 100;
+  }
   const paid = records.reduce((sum, record) => sum + record.paid, 0);
   const pending = records.reduce((sum, record) => sum + record.pending, 0);
   const withoutRcLines = records.filter((record) => !record.rc).length;
@@ -209,6 +214,7 @@ export function buildPaymentsSection(records: PaymentRecord[]): PaymentsSection 
       ...record,
       withoutRc: record.withoutRc,
     })),
+    paidByRc,
     totals: {
       paid,
       pending,

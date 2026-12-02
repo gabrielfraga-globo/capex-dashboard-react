@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment } from "./operational";
+import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment } from "./operational";
 import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa } from "./executive";
 import { buildFechamento } from "../../domain/fechamento";
 import { ordenarLinhas, proximaOrdem, type ChaveOrdemOperacional, type OrdemOperacional } from "./ordenacaoOperacional";
@@ -231,7 +231,14 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
           <div className="font-medium text-text truncate" title={row.projectName}>{row.projectName || "-"}</div>
           <div className="text-text-muted text-[11px] truncate" title={row.supplier}>{row.supplier || "-"}</div>
         </td>
-        <td className="p-2 text-right font-medium whitespace-nowrap">{fmtBRL(row.value)}</td>
+        <td className="p-2 text-right font-medium whitespace-nowrap">
+          {fmtBRL(row.value)}
+          {(row.paidToDate ?? 0) > 0 && (
+            <div className="text-[10px] font-normal text-text-muted" title="Já pago desta RC (todas as NFs), segundo o Realizado do BI. O valor acima é o saldo ainda em aberto.">
+              já pago {fmtBRL(row.paidToDate)}
+            </div>
+          )}
+        </td>
         <td className="p-2">
           <div className="block max-w-full truncate whitespace-nowrap font-medium px-2 py-0.5 rounded bg-muted text-text cursor-help" title={`Etapa interna: ${row.stage} · ${STAGE_LABELS[row.stage] ?? row.stage}\nStatus RC: ${row.tooltip.statusRc || "—"}\nStatus compromisso: ${row.tooltip.statusCompromisso || "—"}\nOC: ${row.tooltip.oc || "—"}\nComprador: ${row.tooltip.comprador || "—"}\nData prometida: ${fmtDate(row.tooltip.dataPrometida)}`}>
             {(() => { const ds = displayStage(row); return ds ? DISPLAY_STAGE_LABELS[ds] : (STAGE_LABELS[row.stage] ?? row.stage); })()}
@@ -361,6 +368,16 @@ export function OperationalTable({
     return buildDirectorateBreakdown(filteredRows, aEmitir2026, emPagamentoFiltrado);
   }, [filteredRows, aEmitir2026, emPagamentoFiltrado]);
 
+  // Pagamento parcial: só informativo, não entra nos contadores de etapa
+  const parcial = useMemo(() => {
+    const linhas = filteredRows.filter(ehPagamentoParcial);
+    return {
+      rcs: new Set(linhas.map((r) => r.rc)),
+      saldo: linhas.reduce((a, r) => a + r.value, 0),
+      pago: linhas.reduce((a, r) => a + (r.paidToDate ?? 0), 0),
+    };
+  }, [filteredRows]);
+
   const summary = useMemo(() => buildRadarSummary(filteredRows, 145_500_000, new Date(referenceDateStr)), [filteredRows, referenceDateStr]);
 
   const displayRows = useMemo(() => {
@@ -375,6 +392,9 @@ export function OperationalTable({
     if (selectedStage) {
       if (selectedStage === "NO_FORECAST") {
         res = res.filter(ehNaoConfirmada);
+      } else if (selectedStage === "PAGAMENTO_PARCIAL") {
+        // mostra o saldo em aberto e, se houver, a NF em pagamento da mesma RC
+        res = res.filter((r) => parcial.rcs.has(r.rc));
       } else {
         res = res.filter((r) => displayStage(r) === selectedStage);
       }
@@ -412,7 +432,7 @@ export function OperationalTable({
     });
 
     return res;
-  }, [filteredRows, paymentRows, showEmPagamento, showResidual, selectedStage, activeCardFilter, referenceDateStr, ordem]);
+  }, [filteredRows, paymentRows, showEmPagamento, showResidual, selectedStage, activeCardFilter, referenceDateStr, ordem, parcial]);
 
   const cabecalho = (chave: ChaveOrdemOperacional, rotulo: string, direita = false) => {
     const ativa = ordem?.chave === chave;
@@ -606,6 +626,20 @@ export function OperationalTable({
           <div className="font-bold">Não confirmadas</div>
           <div className="text-text-muted text-[10px]">
             {fmtNumber(counters.noForecast.count)} • {fmtBRL(counters.noForecast.value)}
+          </div>
+        </button>
+        <button
+          onClick={() => toggleStage("PAGAMENTO_PARCIAL")}
+          title="RCs com parte já paga e saldo ainda em aberto. Só informativo: o saldo já está nas etapas acima."
+          className={`px-3 py-2 rounded border border-dashed text-xs text-left transition-colors ${
+            selectedStage === "PAGAMENTO_PARCIAL"
+              ? "bg-accent text-accent-fg border-accent"
+              : "bg-card border-border hover:border-text-muted text-text"
+          }`}
+        >
+          <div className="font-bold">Pagamento parcial</div>
+          <div className="text-text-muted text-[10px]">
+            {fmtNumber(parcial.rcs.size)} • {fmtBRL(parcial.saldo)} em aberto · já pago {fmtBRL(parcial.pago)}
           </div>
         </button>
 

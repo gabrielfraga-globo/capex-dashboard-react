@@ -52,6 +52,18 @@ describe("paymentReport", () => {
 });
 
 describe("buildPaymentsSection", () => {
+  it("soma o já pago por RC (paidByRc), ignorando linhas sem RC e só pendentes", () => {
+    const section = buildPaymentsSection(parsePaymentCsv([
+      "REQ_COMPRA;NOTA_FISCAL;NF_DTPAGAMENTO;Realizado_Pago;Realizado_Pendente",
+      "RC-1;NF-1;2026-09-08;100,10;0",
+      "RC-1;NF-2;2026-10-26;200,20;0",
+      "RC-1;NF-3;2026-11-24;0;50",
+      "RC-2;NF-4;2026-11-24;0;70",
+      ";NF-5;2026-11-24;30;0",
+    ].join("\n")));
+    expect(section.paidByRc).toEqual({ "RC-1": 300.3 });
+  });
+
   it("usa o oráculo de pagamentos do Realizado_Detalhado.csv em 2026", () => {
     const records = parsePaymentCsv(paymentFixture);
     const section = buildPaymentsSection(records);

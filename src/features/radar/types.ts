@@ -119,6 +119,8 @@ export interface RcGroup {
 export interface PaymentsSection {
   generatedFrom: "Realizado_Detalhado.csv";
   inPayment: PaymentRecord[];
+  /** Total já pago por RC (Realizado_Pago), para mostrar pagamento parcial. Ausente em bundles antigos. */
+  paidByRc?: Record<string, number>;
   totals: {
     paid: number;
     pending: number;

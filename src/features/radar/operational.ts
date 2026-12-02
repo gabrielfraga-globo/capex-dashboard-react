@@ -54,10 +54,16 @@ export interface OperationalRow {
   confidence: "CONFIRMADO" | "PROVAVEL" | "INCERTO" | null;
   nextAction: string | null;
   isResidual: boolean;
+  /** Já pago desta RC (Realizado_Pago, todas as NFs). Só informativo: não entra em nenhum contador de etapa. */
+  paidToDate?: number;
   classification: "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE";
   isClassificationConfirmed: boolean;
   effectiveCuration?: CurationMap[string] | null;
 }
+
+/** RC com parte já paga e saldo ainda em aberto (linha de compromisso, não residual). */
+export const ehPagamentoParcial = (row: OperationalRow): boolean =>
+  (row.paidToDate ?? 0) > 0 && row.value > 0 && !row.isResidual && row.stage !== "E7";
 
 /** RC sem previsão de caixa do gestor (contador e filtro "Não confirmadas"). Linhas de pagamento não entram. */
 export const ehNaoConfirmada = (row: OperationalRow): boolean =>
@@ -289,6 +295,7 @@ export function buildOperationalRows(
       confidence: decision.confidence,
       nextAction: decision.nextAction,
       isResidual: dominantStage === "RESIDUAL",
+      paidToDate: bundle.payments?.paidByRc?.[group.rc] ?? 0,
       classification: "CAIXA_26",
       isClassificationConfirmed: false,
       effectiveCuration: curation,
