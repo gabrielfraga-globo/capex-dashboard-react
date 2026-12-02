@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useDiretoriaUi } from "../store/diretoriaUiStore";
 import type { KPIEstrategicoCarteira, ProjetoMetricas } from "../types";
 import { useRecorteStore } from "../store/recorteStore";
 import { navigate } from "../lib/simpleRouter";
@@ -11,7 +12,7 @@ import { ContextBar } from "../components/ContextBar";
 import type { RelatorioParsing } from "../types";
 import { fmtMilhoes } from "../lib/format";
 import { buildFechamento, diasAteFechamento, projetosPorDelta, DATA_FECHAMENTO } from "../domain/fechamento";
-import { FechamentoCard, type ModoDelta } from "../features/fechamento/FechamentoCard";
+import { FechamentoCard } from "../features/fechamento/FechamentoCard";
 import { RiscoGerenciaTable } from "../features/fechamento/RiscoGerenciaTable";
 import { OfensoresFechamento } from "../features/fechamento/OfensoresFechamento";
 import { PainelFechamento } from "../features/fechamento/PainelFechamento";
@@ -67,8 +68,12 @@ export function VisaoDiretoriaPage({
   parsed,
   periodoLabel,
 }: Props) {
-  const [modoDelta, setModoDelta] = useState<ModoDelta>("liquido");
-  const [projetoAberto, setProjetoAberto] = useState<number | null>(null);
+  // Seções, modo do delta e drills ficam no store da tela; o painel e a rolagem voltam pelo `retorno`
+  const modoDelta = useDiretoriaUi((s) => s.modo);
+  const riscoAberto = useDiretoriaUi((s) => s.riscoAberto);
+  const ofensoresAberto = useDiretoriaUi((s) => s.ofensoresAberto);
+  const atualizarUi = useDiretoriaUi((s) => s.atualizar);
+  const [projetoAberto, setProjetoAberto] = useState<string | null>(() => useDiretoriaUi.getState().retorno?.projeto ?? null);
   const setBusca = useRecorteStore((s) => s.setBusca);
   const containerRef = useRef<HTMLDivElement>(null);
   const altura = useAlturaRestante(containerRef);
@@ -86,6 +91,17 @@ export function VisaoDiretoriaPage({
     [fechamento, modoDelta],
   );
 
+  // Volta de um atalho: com a tela já montada (seções abertas), devolve a rolagem de antes e limpa o retorno
+  // espera também a altura da página: antes dela o container ainda não rola e o scrollTop se perderia
+  const prontoParaRestaurar = fechamento !== null && !!data && altura !== null;
+  useLayoutEffect(() => {
+    if (!prontoParaRestaurar) return;
+    const retorno = useDiretoriaUi.getState().retorno;
+    if (!retorno) return;
+    if (containerRef.current) containerRef.current.scrollTop = retorno.scrollTop;
+    useDiretoriaUi.getState().atualizar({ retorno: null });
+  }, [prontoParaRestaurar]);
+
   if (!data || !metricas || !fechamento) {
     return (
       <div ref={containerRef} style={altura !== null ? { height: altura } : undefined} className="flex flex-col gap-3 overflow-hidden">
@@ -98,7 +114,7 @@ export function VisaoDiretoriaPage({
   const [, mes, dia] = DATA_FECHAMENTO.split("-");
   const total = fechamento.total;
   const qtdGerencias = fechamento.porGerencia.length;
-  const projetoSelecionado = projetoAberto !== null ? fechamento.porProjeto[projetoAberto] ?? null : null;
+  const projetoSelecionado = projetoAberto !== null ? fechamento.porProjeto.find((p) => p.projeto === projetoAberto) ?? null : null;
 
   const abrirProjeto = (indice: number) => {
     const projeto = metricas.projetos[indice];
@@ -106,6 +122,8 @@ export function VisaoDiretoriaPage({
     if (projeto) onSelect(projeto);
   };
   const verRcs = (projeto: string) => {
+    // guarda o painel aberto e a rolagem para a volta
+    atualizarUi({ retorno: { projeto, scrollTop: containerRef.current?.scrollTop ?? 0 } });
     setProjetoAberto(null);
     const buscaAnterior = useRecorteStore.getState().busca;
     setBusca(projeto);
@@ -131,7 +149,7 @@ export function VisaoDiretoriaPage({
       <FechamentoCard
         total={total}
         modo={modoDelta}
-        onModo={setModoDelta}
+        onModo={(modo) => atualizarUi({ modo })}
         dias={diasAteFechamento(data.dbDate)}
         dataFechamento={`${dia}/${mes}`}
       />
@@ -139,6 +157,8 @@ export function VisaoDiretoriaPage({
       {/* ── GERÊNCIA → PROJETOS ────────────────────────────── */}
       <Collapsible
         title="Risco por gerência"
+        open={riscoAberto}
+        onOpenChange={(aberto) => atualizarUi({ riscoAberto: aberto })}
         resumo={
           <>
             {qtdGerencias} {qtdGerencias === 1 ? "gerência" : "gerências"} ·{" "}
@@ -151,13 +171,15 @@ export function VisaoDiretoriaPage({
           total={total}
           modo={modoDelta}
           projetosDe={(gerencia) => projetosPorDelta(fechamento, gerencia, modoDelta)}
-          onAbrirProjeto={(p) => setProjetoAberto(p.indice)}
+          onAbrirProjeto={(p) => setProjetoAberto(p.projeto)}
         />
       </Collapsible>
 
       {/* ── PROJETOS POR DELTA ─────────────────────────────── */}
       <Collapsible
         title="Ofensores do fechamento"
+        open={ofensoresAberto}
+        onOpenChange={(aberto) => atualizarUi({ ofensoresAberto: aberto })}
         resumo={
           <>
             {projetosComDelta.length} projetos com delta · maior delta primeiro
@@ -167,7 +189,7 @@ export function VisaoDiretoriaPage({
         <OfensoresFechamento
           projetos={projetosComDelta}
           modo={modoDelta}
-          onAbrir={(p) => setProjetoAberto(p.indice)}
+          onAbrir={(p) => setProjetoAberto(p.projeto)}
         />
       </Collapsible>
 

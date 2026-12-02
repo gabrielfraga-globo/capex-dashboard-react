@@ -6,6 +6,8 @@
  *   npx tsx scripts/importacao/importarPlanilhaTimes.ts --aplicar --url https://<preview>.vercel.app --email voce@empresa
  *
  * Por padrão não sobrescreve RC que já tem curadoria; use --sobrescrever para gravar mesmo assim.
+ * Se o site exigir login da Vercel, defina VERCEL_AUTOMATION_BYPASS_SECRET antes de rodar.
+ * --linhas 10,18,47 restringe a carga a essas linhas da planilha.
  * Entrada: scripts/importacao/planilha-times-q4.json (gerado da planilha) e public/data/radar-bundle.json.
  */
 import { readFileSync } from "node:fs";
@@ -26,7 +28,13 @@ const dataPlanilha = opcao("--data") ?? "01/12/2026";
 
 const linhas = JSON.parse(readFileSync(arquivo, "utf8")) as LinhaPlanilhaTimes[];
 const bundle = JSON.parse(readFileSync("public/data/radar-bundle.json", "utf8")) as CommitmentSourceBundle;
-const itens = mapearPlanilhaTimes(linhas, bundle, dataPlanilha);
+const soLinhas = opcao("--linhas")
+  ?.split(",")
+  .map((x) => Number(x.trim()))
+  .filter((n) => Number.isFinite(n));
+const itens = mapearPlanilhaTimes(linhas, bundle, dataPlanilha).filter(
+  (i) => !soLinhas || soLinhas.includes(i.linha)
+);
 
 const mi = (v: number) => (v / 1e6).toFixed(2).replace(".", ",");
 console.log(`\n${itens.length} linhas na planilha`);
@@ -46,9 +54,12 @@ async function main() {
   }
   if (!url || !email) throw new Error("--aplicar exige --url e --email");
 
-  const headers = { "Content-Type": "application/json", "x-user-email": email };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "x-user-email": email };
+  // Site protegido pela Vercel Authentication: use o segredo de "Protection Bypass for Automation"
+  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  if (bypass) headers["x-vercel-protection-bypass"] = bypass;
   const atual = await fetch(`${url}/api/curation`, { headers });
-  if (!atual.ok) throw new Error(`GET /api/curation falhou: ${atual.status}`);
+  if (!atual.ok) throw new Error(`GET /api/curation falhou: ${atual.status} (site protegido? veja VERCEL_AUTOMATION_BYPASS_SECRET)`);
   const { data } = (await atual.json()) as { data: Record<string, unknown> };
   const curadas = new Set(Object.keys(data ?? {}));
 

@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
+import { useDiretoriaUi, alternarItem } from "../../store/diretoriaUiStore";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   ROTULO_SEVERIDADE,
@@ -84,14 +85,10 @@ interface RiscoGerenciaTableProps {
 
 /** Fechamento por gerência com drill: a linha abre os projetos da gerência; o projeto abre o detalhe. */
 export function RiscoGerenciaTable({ gerencias, total, modo, projetosDe, onAbrirProjeto }: RiscoGerenciaTableProps) {
-  const [abertas, setAbertas] = useState<Set<string>>(new Set());
-  const [completas, setCompletas] = useState<Set<string>>(new Set());
-  const alternar = (conjunto: Set<string>, chave: string) => {
-    const novo = new Set(conjunto);
-    if (novo.has(chave)) novo.delete(chave);
-    else novo.add(chave);
-    return novo;
-  };
+  // drill aberto e "ver todos" ficam no store da tela: voltam como estavam depois de navegar
+  const abertas = useDiretoriaUi((s) => s.gerenciasAbertas);
+  const completas = useDiretoriaUi((s) => s.gerenciasCompletas);
+  const atualizar = useDiretoriaUi((s) => s.atualizar);
 
   return (
     <div className="overflow-x-auto">
@@ -100,9 +97,9 @@ export function RiscoGerenciaTable({ gerencias, total, modo, projetosDe, onAbrir
         <CabecalhoValores primeira="Gerência / projeto" modo={modo} />
         <tbody>
           {gerencias.map((g) => {
-            const aberta = abertas.has(g.gerencia);
+            const aberta = abertas.includes(g.gerencia);
             const projetos = aberta ? projetosDe(g.gerencia) : [];
-            const visiveis = completas.has(g.gerencia) ? projetos : projetos.slice(0, LIMITE_DRILL);
+            const visiveis = completas.includes(g.gerencia) ? projetos : projetos.slice(0, LIMITE_DRILL);
             const Icone = aberta ? ChevronDown : ChevronRight;
             return (
               <Fragment key={g.gerencia}>
@@ -111,7 +108,7 @@ export function RiscoGerenciaTable({ gerencias, total, modo, projetosDe, onAbrir
                     <button
                       type="button"
                       aria-expanded={aberta}
-                      onClick={() => setAbertas((s) => alternar(s, g.gerencia))}
+                      onClick={() => atualizar({ gerenciasAbertas: alternarItem(abertas, g.gerencia) })}
                       className="flex min-h-[40px] w-full items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <Icone aria-hidden className="h-4 w-4 shrink-0 text-text-muted" />
@@ -132,10 +129,10 @@ export function RiscoGerenciaTable({ gerencias, total, modo, projetosDe, onAbrir
                     <td colSpan={10} className="py-1.5 pl-8">
                       <button
                         type="button"
-                        onClick={() => setCompletas((s) => alternar(s, g.gerencia))}
+                        onClick={() => atualizar({ gerenciasCompletas: alternarItem(completas, g.gerencia) })}
                         className="text-xs text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
-                        {completas.has(g.gerencia) ? "Mostrar só os maiores" : `Ver todos os ${projetos.length} projetos com delta`}
+                        {completas.includes(g.gerencia) ? "Mostrar só os maiores" : `Ver todos os ${projetos.length} projetos com delta`}
                       </button>
                     </td>
                   </tr>

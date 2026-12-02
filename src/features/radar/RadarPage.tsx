@@ -244,6 +244,7 @@ export function RadarPage({ initialTab = "operacional" }: { initialTab?: "curado
               salvarRc={salvarRc}
               erroDe={erroDe}
               lista={projetosFiltrados}
+              buscaAtiva={busca.trim() !== ""}
             />
           )}
         </>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDiretoriaUi } from "../../store/diretoriaUiStore";
 import type { FechamentoProjeto } from "../../domain/fechamento";
 import type { ModoDelta } from "./FechamentoCard";
 import { CabecalhoValores } from "./celulas";
@@ -16,7 +16,8 @@ export function OfensoresFechamento({
   modo: ModoDelta;
   onAbrir: (p: FechamentoProjeto) => void;
 }) {
-  const [todos, setTodos] = useState(false);
+  const todos = useDiretoriaUi((s) => s.ofensoresTodos);
+  const atualizar = useDiretoriaUi((s) => s.atualizar);
   const visiveis = todos ? projetos : projetos.slice(0, LIMITE);
   if (projetos.length === 0) return <p className="text-sm text-text-muted">Nenhum projeto com delta no recorte.</p>;
   return (
@@ -31,7 +32,7 @@ export function OfensoresFechamento({
       {projetos.length > LIMITE && (
         <button
           type="button"
-          onClick={() => setTodos((v) => !v)}
+          onClick={() => atualizar({ ofensoresTodos: !todos })}
           className="mt-2 text-xs text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           {todos ? "Mostrar só os maiores" : `Ver todos os ${projetos.length} projetos com delta`}

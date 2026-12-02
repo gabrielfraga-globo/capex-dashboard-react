@@ -3,7 +3,7 @@ import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamen
 import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa } from "./executive";
 import { buildFechamento } from "../../domain/fechamento";
 import { ordenarLinhas, proximaOrdem, type ChaveOrdemOperacional, type OrdemOperacional } from "./ordenacaoOperacional";
-import { buildStageCounters, buildDirectorateBreakdown, displayStage, DISPLAY_STAGE_LABELS, directorateOf, buildPaymentRows } from "./esteira";
+import { buildStageCounters, buildDirectorateBreakdown, displayStage, DISPLAY_STAGE_LABELS, directorateOf, buildPaymentRows, type DisplayStage } from "./esteira";
 import type { OperationalRow } from "./operational";
 import type { ProjetoBase } from "../../types";
 import { OPERATIONAL_TABLE_WIDTH, OperationalColGroup } from "./tableLayout";
@@ -23,6 +23,8 @@ interface Props {
   salvarRc: (rc: string, payload: RcCurationUpsertRequest) => Promise<RcCurationUpsertResponse | null>;
   erroDe: (chave: string) => string | null;
   lista: ProjetoBase[];
+  /** Busca por texto ativa (RC, fornecedor, descrição): o recorte deixa de ser de projetos inteiros. */
+  buscaAtiva?: boolean;
 }
 
 const ENUM_LABELS: Record<string, string> = {
@@ -37,6 +39,58 @@ function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const [y, m, d] = iso.slice(0, 10).split("-");
   return d && m && y ? `${d}/${m}/${y.slice(2)}` : iso;
+}
+
+/** Etapas da esteira agrupadas pela diretoria dona da etapa (mesma divisão do "Gargalo por diretoria"). */
+const GRUPOS_ESTEIRA: Array<{ diretoria: string; cor: string; etapas: DisplayStage[] }> = [
+  { diretoria: "Tecnologia", cor: "bg-info", etapas: ["A_EMITIR", "RC_APROVACAO"] },
+  { diretoria: "Suprimentos", cor: "bg-warn", etapas: ["NEGOCIACAO", "OC_APROVACAO", "AGUARDANDO"] },
+  { diretoria: "Contas a Pagar", cor: "bg-ok", etapas: ["EM_PAGAMENTO"] },
+];
+
+function TituloGrupo({ cor, children }: { cor?: string; children: string }) {
+  return (
+    <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-[0.06em] text-text-muted">
+      {cor && <span aria-hidden className={`h-2 w-2 rounded-full ${cor}`} />}
+      {children}
+    </div>
+  );
+}
+
+/** Cartão dos contadores: rótulo, valor em destaque e detalhe. Com onClick vira filtro da lista. */
+function CartaoContador({ titulo, valor, detalhe, dica, selecionado = false, tracejado = false, onClick }: {
+  titulo: string;
+  valor: string;
+  detalhe: string;
+  dica?: string;
+  selecionado?: boolean;
+  tracejado?: boolean;
+  onClick?: () => void;
+}) {
+  const base = `flex h-full min-w-0 flex-col gap-0.5 rounded border px-3 py-2 text-left text-xs transition-colors ${tracejado ? "border-dashed" : ""}`;
+  const conteudo = (
+    <>
+      <span className={`truncate font-semibold ${selecionado ? "" : "text-text-muted"}`} title={titulo}>{titulo}</span>
+      <span className="truncate text-sm font-bold tabular-nums">{valor}</span>
+      <span className={`truncate text-[10px] ${selecionado ? "" : "text-text-faint"}`} title={detalhe}>{detalhe}</span>
+    </>
+  );
+  if (!onClick) {
+    return <div title={dica} className={`${base} border-border bg-card-alt/40 text-text`}>{conteudo}</div>;
+  }
+  return (
+    <button
+      type="button"
+      title={dica}
+      aria-pressed={selecionado}
+      onClick={onClick}
+      className={`${base} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        selecionado ? "border-accent bg-accent text-accent-fg" : "border-border bg-card text-text hover:border-text-muted"
+      }`}
+    >
+      {conteudo}
+    </button>
+  );
 }
 
 /** Linha "Em pagamento" (NF a pagar): somente leitura, sem classificação nem criticidade. */
@@ -329,6 +383,7 @@ export function OperationalTable({
   salvarRc,
   erroDe,
   lista,
+  buscaAtiva = false,
 }: Props) {
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
   const [showResidual, setShowResidual] = useState(false);
@@ -355,7 +410,11 @@ export function OperationalTable({
   // "A emitir" = parte do delta sem nenhuma RC (mesma regra do "sem emissão" da Visão Diretoria, pela etapa).
   // Antes vinha da classificação por data, que desde dezembro joga tudo para 2027 e contava de novo
   // o que já está nas etapas de Suprimentos.
-  const aEmitir2026 = useMemo(() => buildFechamento(lista, filteredRows).total.semEmissao, [lista, filteredRows]);
+  // Com busca por texto a lista vira um punhado de RCs: o "a emitir" é do projeto inteiro e não se aplica (seria o delta todo).
+  const aEmitir2026 = useMemo(
+    () => (buscaAtiva ? 0 : buildFechamento(lista, filteredRows).total.semEmissao),
+    [lista, filteredRows, buscaAtiva]
+  );
 
   // Em pagamento acompanha os filtros da página (antes vinha do total da carteira)
   const emPagamentoFiltrado = useMemo(() => ({ count: paymentRows.length, value: paymentRows.reduce((a, r) => a + r.value, 0) }), [paymentRows]);
@@ -380,23 +439,27 @@ export function OperationalTable({
 
   const summary = useMemo(() => buildRadarSummary(filteredRows, 145_500_000, new Date(referenceDateStr)), [filteredRows, referenceDateStr]);
 
+  // Com busca ativa o bloco Atenção some: um filtro dele que estivesse ligado deixa de valer
+  const etapaAtiva =
+    buscaAtiva && (selectedStage === "NO_FORECAST" || selectedStage === "PAGAMENTO_PARCIAL") ? null : selectedStage;
+
   const displayRows = useMemo(() => {
     let res = filteredRows;
     // "Não confirmadas" conta só RCs: as linhas de pagamento não têm previsão e não entram no filtro
-    if (showEmPagamento && selectedStage !== "NO_FORECAST") {
+    if (showEmPagamento && etapaAtiva !== "NO_FORECAST") {
       res = [...res, ...paymentRows];
     }
     if (!showResidual) {
       res = res.filter((r) => !r.isResidual);
     }
-    if (selectedStage) {
-      if (selectedStage === "NO_FORECAST") {
+    if (etapaAtiva) {
+      if (etapaAtiva === "NO_FORECAST") {
         res = res.filter(ehNaoConfirmada);
-      } else if (selectedStage === "PAGAMENTO_PARCIAL") {
+      } else if (etapaAtiva === "PAGAMENTO_PARCIAL") {
         // mostra o saldo em aberto e, se houver, a NF em pagamento da mesma RC
         res = res.filter((r) => parcial.rcs.has(r.rc));
       } else {
-        res = res.filter((r) => displayStage(r) === selectedStage);
+        res = res.filter((r) => displayStage(r) === etapaAtiva);
       }
     }
     
@@ -432,7 +495,7 @@ export function OperationalTable({
     });
 
     return res;
-  }, [filteredRows, paymentRows, showEmPagamento, showResidual, selectedStage, activeCardFilter, referenceDateStr, ordem, parcial]);
+  }, [filteredRows, paymentRows, showEmPagamento, showResidual, etapaAtiva, activeCardFilter, referenceDateStr, ordem, parcial]);
 
   const cabecalho = (chave: ChaveOrdemOperacional, rotulo: string, direita = false) => {
     const ativa = ordem?.chave === chave;
@@ -585,65 +648,84 @@ export function OperationalTable({
         </div>
       )}
 
-      {/* Counters */}
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        {(Object.keys(stageCounters) as Array<keyof typeof stageCounters>).map((s) => {
-          const c = stageCounters[s];
-          if (!c) return null;
-          if (s === 'A_EMITIR') {
-            // sem RC, não há linhas para filtrar: o contador é só informativo
-            return (
-              <div key={s} title="Parte do delta caixa sem nenhuma RC emitida (sem emissão)" className="px-3 py-2 rounded border border-dashed border-border text-xs text-left text-text">
-                <div className="font-bold">A emitir (sem RC)</div>
-                <div className="text-text-muted text-[10px]">{fmtBRL(c.value)}</div>
-              </div>
-            );
-          }
-          const isSelected = selectedStage === s;
-          return (
-            <button
-              key={s}
-              onClick={() => toggleStage(s)}
-              className={`px-3 py-2 rounded border text-xs text-left transition-colors ${
-                isSelected
-                  ? "bg-accent text-accent-fg border-accent"
-                  : "bg-card border-border hover:border-text-muted text-text"
-              }`}
-            >
-              <div className="font-bold">{DISPLAY_STAGE_LABELS[s]}</div>
-              <div className="text-text-muted text-[10px]">{fmtNumber(c.count)} • {fmtBRL(c.value)}</div>
-            </button>
-          );
-        })}
-        <button
-          onClick={() => toggleStage("NO_FORECAST")}
-          className={`px-3 py-2 rounded border text-xs text-left transition-colors ${
-            selectedStage === "NO_FORECAST"
-              ? "bg-accent text-accent-fg border-accent"
-              : "bg-card border-border hover:border-text-muted text-text"
-          }`}
-        >
-          <div className="font-bold">Não confirmadas</div>
-          <div className="text-text-muted text-[10px]">
-            {fmtNumber(counters.noForecast.count)} • {fmtBRL(counters.noForecast.value)}
+      {/* Cartões: esteira (etapas por diretoria) e, sem busca por texto, os filtros de atenção na mesma faixa */}
+      <section
+        aria-label="Esteira do empenho"
+        className={`mb-2 grid grid-cols-1 gap-x-2 gap-y-3 rounded-card border border-border bg-card p-2 md:grid-cols-[2fr_3fr_1fr] ${
+          buscaAtiva ? "" : "xl:grid-cols-[2fr_3fr_1fr_2fr]"
+        }`}
+      >
+        {GRUPOS_ESTEIRA.map((g) => (
+          <div key={g.diretoria} className="flex min-w-0 flex-col gap-1.5">
+            <TituloGrupo cor={g.cor}>{g.diretoria}</TituloGrupo>
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${g.etapas.length}, minmax(0, 1fr))` }}>
+              {g.etapas.map((s) => {
+                const c = stageCounters[s];
+                if (s === "A_EMITIR") {
+                  // sem RC, não há linhas para filtrar: o contador é só informativo
+                  return buscaAtiva ? (
+                    <CartaoContador
+                      key={s}
+                      titulo="A emitir (sem RC)"
+                      valor="—"
+                      detalhe="não se aplica à busca"
+                      dica="A emitir é a parte do delta do projeto sem nenhuma RC. Com busca por RC, fornecedor ou descrição, não há projeto inteiro para calcular. Limpe a busca para ver."
+                      tracejado
+                    />
+                  ) : (
+                    <CartaoContador
+                      key={s}
+                      titulo="A emitir (sem RC)"
+                      valor={fmtBRL(c?.value ?? 0)}
+                      detalhe="parte do delta sem RC"
+                      dica="Parte do delta caixa sem nenhuma RC emitida (sem emissão). Só informativo."
+                      tracejado
+                    />
+                  );
+                }
+                return (
+                  <CartaoContador
+                    key={s}
+                    titulo={DISPLAY_STAGE_LABELS[s]}
+                    valor={fmtBRL(c?.value ?? 0)}
+                    detalhe={`${fmtNumber(c?.count ?? 0)} ${(c?.count ?? 0) === 1 ? "RC" : "RCs"}`}
+                    selecionado={selectedStage === s}
+                    onClick={() => toggleStage(s)}
+                  />
+                );
+              })}
+            </div>
           </div>
-        </button>
-        <button
-          onClick={() => toggleStage("PAGAMENTO_PARCIAL")}
-          title="RCs com parte já paga e saldo ainda em aberto. Só informativo: o saldo já está nas etapas acima."
-          className={`px-3 py-2 rounded border border-dashed text-xs text-left transition-colors ${
-            selectedStage === "PAGAMENTO_PARCIAL"
-              ? "bg-accent text-accent-fg border-accent"
-              : "bg-card border-border hover:border-text-muted text-text"
-          }`}
-        >
-          <div className="font-bold">Pagamento parcial</div>
-          <div className="text-text-muted text-[10px]">
-            {fmtNumber(parcial.rcs.size)} • {fmtBRL(parcial.saldo)} em aberto · já pago {fmtBRL(parcial.pago)}
-          </div>
-        </button>
+        ))}
 
-        <label className="ml-auto flex items-center gap-2 text-xs text-text cursor-pointer">
+        {!buscaAtiva && (
+          <div className="flex min-w-0 flex-col gap-1.5 md:col-span-3 xl:col-span-1 xl:border-l xl:border-border-subtle xl:pl-2">
+            <TituloGrupo>Atenção</TituloGrupo>
+            <div className="grid grid-cols-2 gap-1.5">
+              <CartaoContador
+                titulo="Não confirmadas"
+                valor={fmtBRL(counters.noForecast.value)}
+                detalhe={`${fmtNumber(counters.noForecast.count)} ${counters.noForecast.count === 1 ? "RC" : "RCs"} sem previsão`}
+                dica="RCs sem previsão de caixa do gestor."
+                selecionado={selectedStage === "NO_FORECAST"}
+                onClick={() => toggleStage("NO_FORECAST")}
+              />
+              <CartaoContador
+                titulo="Pagamento parcial"
+                valor={fmtBRL(parcial.saldo)}
+                detalhe={`${fmtNumber(parcial.rcs.size)} ${parcial.rcs.size === 1 ? "RC" : "RCs"} · já pago ${fmtBRL(parcial.pago)}`}
+                dica="RCs com parte já paga e saldo ainda em aberto (valor em destaque). Só informativo: o saldo já está nas etapas da esteira."
+                selecionado={selectedStage === "PAGAMENTO_PARCIAL"}
+                onClick={() => toggleStage("PAGAMENTO_PARCIAL")}
+                tracejado
+              />
+            </div>
+          </div>
+        )}
+      </section>
+
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-4">
+        <label className="flex items-center gap-2 text-xs text-text cursor-pointer">
           <input
             type="checkbox"
             checked={showEmPagamento}
@@ -652,7 +734,6 @@ export function OperationalTable({
           />
           Mostrar em pagamento
         </label>
-        
         <label className="flex items-center gap-2 text-xs text-text cursor-pointer">
           <input
             type="checkbox"
@@ -660,7 +741,7 @@ export function OperationalTable({
             onChange={(e) => setShowResidual(e.target.checked)}
             className="rounded border-border"
           />
-          Mostrar Residuais
+          Mostrar residuais
         </label>
       </div>
 
