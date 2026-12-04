@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload } from "./operational";
+import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload, dataCoerenteComEstado, rotuloEstado } from "./operational";
 import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa } from "./executive";
 import { buildFechamento } from "../../domain/fechamento";
 import { ordenarLinhas, proximaOrdem, type ChaveOrdemOperacional, type OrdemOperacional } from "./ordenacaoOperacional";
@@ -191,7 +191,7 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
   const aplicar = async (estado: Estado, motivo?: NonOccurrenceReason, justificativaDecisao?: string | null) => {
     setPaymentError(null);
     try {
-      const ok = await doSave(estado, { dataPagamento: row.forecastPaymentDate ?? null, motivo, justificativa: justificativaDecisao ?? paymentExceptionReason });
+      const ok = await doSave(estado, { dataPagamento: dataCoerenteComEstado(estado, row.forecastPaymentDate, exerciseYear), motivo, justificativa: justificativaDecisao ?? paymentExceptionReason });
       if (ok) {
         setPopoverOpen(false);
         setExcecaoEstado(null);
@@ -403,7 +403,7 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
             >
               <div className="text-[10px] font-bold mb-1">Classificar contra a sugestão</div>
               <div className="text-[10px] text-text-muted mb-2">
-                Sugestão: {ENUM_LABELS[suggestedClass ?? ""] ?? suggestedClass ?? "—"} → {ENUM_LABELS[excecaoEstado] ?? excecaoEstado}
+                Sugestão: {suggestedClass ? rotuloEstado(suggestedClass, exerciseYear) : "—"} → você escolheu {rotuloEstado(excecaoEstado, exerciseYear)}
               </div>
               <input
                 autoFocus

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildOperationalRows, buildPipelineCounters, buildClassificationPayload, ehPagamentoParcial } from "./operational";
+import { buildOperationalRows, buildPipelineCounters, buildClassificationPayload, dataCoerenteComEstado, ehPagamentoParcial } from "./operational";
 import bundleData from "./__fixtures__/radar-bundle-2026-09-25T16-51-32Z.json";
 import type { CommitmentSourceBundle, CurationMap } from "./types";
 import { deriveStage, commitmentLineToStageInput } from "./stage";
@@ -142,6 +142,27 @@ describe("buildClassificationPayload", () => {
     expect(payload.cashForecast).toBe("NAO_OCORRE");
     expect(payload.forecastPaymentDate).toBeNull();
     expect(payload.nonOccurrenceReason).toBe("CANCELAR");
+  });
+
+  it("troca de Caixa 27 para Caixa 26 com data de 2027 grava sem data e com exceção", () => {
+    const row = { ...baseRow, suggestedPaymentDate: "2027-01-22", forecast: "CAIXA_PROXIMO_EXERCICIO", forecastPaymentDate: "2027-01-22" };
+    const dataPagamento = dataCoerenteComEstado("CAIXA_26", row.forecastPaymentDate, 2026);
+    const payload = buildClassificationPayload(row, "CAIXA_26", { dataPagamento }, 2026);
+    expect(payload.cashForecast).toBe("CAIXA_EXERCICIO");
+    expect(payload.forecastPaymentDate).toBeNull();
+    expect(payload.paymentExceptionReason).toBe("contra a sugestão");
+  });
+});
+
+describe("dataCoerenteComEstado", () => {
+  it("mantém a data só quando combina com o estado", () => {
+    expect(dataCoerenteComEstado("CAIXA_27", "2027-01-22", 2026)).toBe("2027-01-22");
+    expect(dataCoerenteComEstado("CAIXA_26", "2026-10-15", 2026)).toBe("2026-10-15");
+    expect(dataCoerenteComEstado("EM_RISCO", "2026-12-31", 2026)).toBe("2026-12-31");
+    expect(dataCoerenteComEstado("CAIXA_26", "2027-01-22", 2026)).toBeNull();
+    expect(dataCoerenteComEstado("CAIXA_27", "2026-12-31", 2026)).toBeNull();
+    expect(dataCoerenteComEstado("NAO_OCORRE", "2026-10-15", 2026)).toBeNull();
+    expect(dataCoerenteComEstado("CAIXA_26", null, 2026)).toBeNull();
   });
 });
 

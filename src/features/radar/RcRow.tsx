@@ -14,7 +14,7 @@ import type {
   RcView,
 } from "./types";
 import { NON_OCCURRENCE_REASONS } from "./types";
-import { buildClassificationPayload, type OperationalRow } from "./operational";
+import { buildClassificationPayload, dataCoerenteComEstado, rotuloEstado, type OperationalRow } from "./operational";
 import { ENUM_LABELS, type Estado } from "./OperationalTable";
 import { fornecedorDoCompromisso, fornecedoresDaRc } from "./suppliers";
 import { COMMITMENT_TABLE_WIDTH, CommitmentColGroup, OverflowText } from "./tableLayout";
@@ -30,12 +30,6 @@ const ESTADO_BADGE: Record<Estado, string> = {
 };
 
 const MOTIVOS = NON_OCCURRENCE_REASONS.filter((motivo) => motivo !== "LEGADO");
-
-function rotuloEstado(estado: Estado, exerciseYear: number): string {
-  if (estado === "CAIXA_26") return `Caixa ${String(exerciseYear).slice(2)}`;
-  if (estado === "CAIXA_27") return `Caixa ${String(exerciseYear + 1).slice(2)}`;
-  return estado === "EM_RISCO" ? "Em risco" : "Não ocorre";
-}
 
 type DecisaoPayload = Omit<CurationUpsertRequest, "sourceValue">;
 
@@ -266,7 +260,7 @@ export function RcRow({
     }
     const row = operacional;
     const ok = await gravar(() => ({
-      ...buildClassificationPayload(row, novo, { dataPagamento: row.forecastPaymentDate, justificativa: justificativaAtual }, exerciseYear),
+      ...buildClassificationPayload(row, novo, { dataPagamento: dataCoerenteComEstado(novo, row.forecastPaymentDate, exerciseYear), justificativa: justificativaAtual }, exerciseYear),
       notes: draft.nota || null,
     }));
     if (!ok) dataInputRef.current?.focus();

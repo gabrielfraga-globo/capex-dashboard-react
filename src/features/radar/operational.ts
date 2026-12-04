@@ -172,6 +172,26 @@ export function buildClassificationPayload(
   };
 }
 
+/** Rótulo para o usuário: "Caixa 26", "Caixa 27", "Em risco" ou "Não ocorre". */
+export function rotuloEstado(estado: "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE", exerciseYear: number): string {
+  if (estado === "CAIXA_26") return `Caixa ${String(exerciseYear).slice(2)}`;
+  if (estado === "CAIXA_27") return `Caixa ${String(exerciseYear + 1).slice(2)}`;
+  if (estado === "EM_RISCO") return "Em risco";
+  return "Não ocorre";
+}
+
+/** Reaproveita a data gravada só se ela combina com o estado escolhido; senão devolve null. */
+export function dataCoerenteComEstado(
+  estado: "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE",
+  data: string | null | undefined,
+  exerciseYear: number
+): string | null {
+  if (!data || estado === "NAO_OCORRE") return null;
+  const limite = `${exerciseYear}-12-31`;
+  const coerente = estado === "CAIXA_27" ? data > limite : data <= limite;
+  return coerente ? data : null;
+}
+
 const STAGE_ORDER: Record<string, number> = {
   E0: 0,
   E1: 1,
