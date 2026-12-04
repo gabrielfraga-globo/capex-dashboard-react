@@ -118,10 +118,19 @@ describe("buildClassificationPayload", () => {
     expect(payload.confidence).toBe("INCERTO");
   });
 
-  it("CAIXA_27 com data no exercício exige entrega esperada", () => {
-    expect(() => {
-      buildClassificationPayload(baseRow, "CAIXA_27", {}, 2026);
-    }).toThrow("Informe a entrega esperada");
+  it("CAIXA_27 com data no exercício grava próximo exercício com exceção, sem lançar erro", () => {
+    const payload = buildClassificationPayload(baseRow, "CAIXA_27", {}, 2026);
+    expect(payload.cashForecast).toBe("CAIXA_PROXIMO_EXERCICIO");
+    expect(payload.forecastPaymentDate).toBeNull();
+    expect(payload.paymentExceptionReason).toBe("contra a sugestão");
+  });
+
+  it("CAIXA_26 com sugestão em 2027 e sem data não usa a sugestão e registra exceção", () => {
+    const row = { ...baseRow, suggestedPaymentDate: "2027-01-21" };
+    const payload = buildClassificationPayload(row, "CAIXA_26", {}, 2026);
+    expect(payload.cashForecast).toBe("CAIXA_EXERCICIO");
+    expect(payload.forecastPaymentDate).toBeNull();
+    expect(payload.paymentExceptionReason).toBe("contra a sugestão");
   });
 
   it("NAO_OCORRE exige motivo e zera datas", () => {

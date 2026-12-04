@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment } from "./operational";
+import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment, paymentFromDelivery } from "./operational";
 import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa } from "./executive";
 import { buildFechamento } from "../../domain/fechamento";
 import { ordenarLinhas, proximaOrdem, type ChaveOrdemOperacional, type OrdemOperacional } from "./ordenacaoOperacional";
@@ -178,7 +178,7 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
 
   const handleClassify = async (estado: "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE", motivo?: NonOccurrenceReason) => {
     try {
-      await doSave(estado, { entregaEsperada: deliveryDateDisplayed, motivo });
+      await doSave(estado, { dataPagamento: deliveryDateDisplayed ? paymentFromDelivery(deliveryDateDisplayed) : null, motivo });
       setPopoverOpen(false);
     } catch (e: any) {
       if (e.message === "Informe a entrega esperada") {
@@ -196,7 +196,7 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
     try {
       const estado = currentClass || suggestedClass;
       if (estado === "NAO_OCORRE") return;
-      await doSave(estado, { entregaEsperada: val });
+      await doSave(estado, { dataPagamento: paymentFromDelivery(val) });
     } catch (e: any) { alert(e.message); }
   };
 

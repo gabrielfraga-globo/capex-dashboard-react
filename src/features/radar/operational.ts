@@ -86,6 +86,10 @@ export function suggestClassification(row: OperationalRow, exerciseYear: number)
 
 export function classificationFromDecision(decision: ReadDecisionResult, exerciseYear: number): "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE" | null {
   if (decision.cashForecast === "NAO_OCORRE" || decision.nonOccurrenceReason === "LEGADO") return "NAO_OCORRE";
+  if (decision.cashForecast === "CAIXA_EXERCICIO" || decision.cashForecast === "CAIXA_PROXIMO_EXERCICIO") {
+    if (decision.confidence === "INCERTO") return "EM_RISCO";
+    return decision.cashForecast === "CAIXA_EXERCICIO" ? "CAIXA_26" : "CAIXA_27";
+  }
   if (decision.cashYear && decision.cashYear > exerciseYear) return "CAIXA_27";
   if (decision.confidence === "INCERTO") return "EM_RISCO";
   
@@ -120,7 +124,7 @@ export function deliveryFromPayment(payment: string): string {
 export function buildClassificationPayload(
   row: OperationalRow,
   estado: "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE",
-  options: { entregaEsperada?: string | null; motivo?: NonOccurrenceReason | null },
+  options: { dataPagamento?: string | null; motivo?: NonOccurrenceReason | null; justificativa?: string | null },
   exerciseYear: number
 ): Partial<RcCurationUpsertRequest> {
   if (estado === "NAO_OCORRE") {
@@ -138,25 +142,31 @@ export function buildClassificationPayload(
     };
   }
 
-  const forecast = options.entregaEsperada ? paymentFromDelivery(options.entregaEsperada) : row.suggestedPaymentDate;
-  
-  if (estado === "CAIXA_27" && forecast && forecast <= `${exerciseYear}-12-31`) {
-    throw new Error("Informe a entrega esperada");
+  const limite = `${exerciseYear}-12-31`;
+  const cashForecast = estado === "CAIXA_27" ? "CAIXA_PROXIMO_EXERCICIO" : "CAIXA_EXERCICIO";
+  const sugestaoCoerente = !!row.suggestedPaymentDate && (cashForecast === "CAIXA_EXERCICIO"
+    ? row.suggestedPaymentDate <= limite
+    : row.suggestedPaymentDate > limite);
+  const data = options.dataPagamento ?? (sugestaoCoerente ? row.suggestedPaymentDate : null);
+  if (data && cashForecast === "CAIXA_EXERCICIO" && data > limite) {
+    throw new Error(`Data de pagamento em ${exerciseYear + 1} não combina com Caixa ${String(exerciseYear).slice(2)}.`);
+  }
+  if (data && cashForecast === "CAIXA_PROXIMO_EXERCICIO" && data <= limite) {
+    throw new Error(`Data de pagamento em ${exerciseYear} não combina com Caixa ${String(exerciseYear + 1).slice(2)}.`);
   }
 
-  const is27 = forecast && forecast > `${exerciseYear}-12-31`;
-  const finalState = is27 ? "CAIXA_27" : estado;
-
-  let confidence: DecisionConfidence = "CONFIRMADO";
-  if (finalState === "EM_RISCO") confidence = "INCERTO";
+  const anoSugerido = row.suggestedPaymentDate && row.suggestedPaymentDate <= limite ? "CAIXA_EXERCICIO" : "CAIXA_PROXIMO_EXERCICIO";
+  const excecao = cashForecast !== anoSugerido;
   
+  const confidence: DecisionConfidence = estado === "EM_RISCO" ? "INCERTO" : "CONFIRMADO";
+
   return {
     exerciseYear,
-    cashForecast: null,
+    cashForecast,
     nonOccurrenceReason: null,
     suggestedPaymentDate: row.suggestedPaymentDate,
-    forecastPaymentDate: forecast,
-    paymentExceptionReason: null,
+    forecastPaymentDate: data,
+    paymentExceptionReason: excecao ? (options.justificativa?.trim() || "contra a sugestão").slice(0, 120) : null,
     confidence,
     nextAction: row.nextAction,
   };

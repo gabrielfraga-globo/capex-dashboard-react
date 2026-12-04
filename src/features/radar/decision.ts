@@ -12,6 +12,8 @@ export interface ReadDecisionResult {
   decisionAgeDays: number | null;
   isAdjusted: boolean;
   isEarlyException: boolean;
+  isException: boolean;
+  exceptionReason: string | null;
   earlyByDays: number;
   confidence: "CONFIRMADO" | "PROVAVEL" | "INCERTO" | null;
   nonOccurrenceReason: "CANCELAR" | "REDUZIR" | "TROCAR_FORNECEDOR" | "ENCERRAR_SALDO" | "LEGADO" | null;
@@ -177,6 +179,8 @@ export function readDecision(
       decisionAgeDays: null,
       isAdjusted: false,
       isEarlyException: false,
+      isException: false,
+      exceptionReason: null,
       earlyByDays: 0,
       confidence: null,
       nonOccurrenceReason: null,
@@ -203,18 +207,21 @@ export function readDecision(
       ? toDayDiff(forecastPaymentDate, suggestedPaymentDate)
       : 0;
     const derivedState = deriveCashState(forecastPaymentDate, exerciseYear);
-    const cashForecast = curation.cashForecast === "NAO_OCORRE"
-      ? "NAO_OCORRE"
-      : derivedState.cashForecast;
+    const cashForecast = curation.cashForecast ?? derivedState.cashForecast;
+    const cashYear = cashForecast === "CAIXA_PROXIMO_EXERCICIO"
+      ? exerciseYear + 1
+      : cashForecast === "CAIXA_EXERCICIO" ? exerciseYear : null;
 
     return {
       cashForecast,
-      cashYear: curation.cashForecast === "NAO_OCORRE" ? null : derivedState.cashYear,
+      cashYear,
       forecastPaymentDate,
       suggestedPaymentDate,
       decisionAgeDays,
       isAdjusted,
       isEarlyException,
+      isException: Boolean(curation.paymentExceptionReason),
+      exceptionReason: curation.paymentExceptionReason ?? null,
       earlyByDays,
       confidence: curation.confidence ?? null,
       nonOccurrenceReason: curation.nonOccurrenceReason ?? null,
@@ -239,6 +246,8 @@ export function readDecision(
     decisionAgeDays,
     isAdjusted: false,
     isEarlyException: false,
+    isException: false,
+    exceptionReason: null,
     earlyByDays: 0,
     confidence: legacy.confidence,
     nonOccurrenceReason: legacy.nonOccurrenceReason,

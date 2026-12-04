@@ -46,7 +46,7 @@ export const RADAR_CARD_BUCKETS = {
 export function derivarPoStatus(estimatedDeliveryDate: string | null, exerciseYear: number): PoStatus {
   if (!estimatedDeliveryDate) return "NO_VISIBILITY";
 
-  const confirmedLimit = `${exerciseYear}-11-14`;
+  const confirmedLimit = new Date(Date.UTC(exerciseYear, 11, 31 - PAYMENT_LEAD_DAYS)).toISOString().slice(0, 10);
   const atRiskLimit = `${exerciseYear}-11-30`;
   if (estimatedDeliveryDate <= confirmedLimit) return "CONFIRMED";
   if (estimatedDeliveryDate <= atRiskLimit) return "AT_RISK";

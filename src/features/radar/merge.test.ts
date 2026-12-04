@@ -125,11 +125,12 @@ describe("mascaraParaIso — validação de datas", () => {
 describe("derivarPoStatus — limites do exercício", () => {
   it("classifica as datas pelos limites derivados do ano", () => {
     expect(derivarPoStatus(null, 2026)).toBe("NO_VISIBILITY");
-    expect(derivarPoStatus("2026-11-14", 2026)).toBe("CONFIRMED");
-    expect(derivarPoStatus("2026-11-15", 2026)).toBe("AT_RISK");
+    expect(derivarPoStatus("2026-11-12", 2026)).toBe("CONFIRMED");
+    expect(derivarPoStatus("2026-11-13", 2026)).toBe("AT_RISK");
     expect(derivarPoStatus("2026-11-30", 2026)).toBe("AT_RISK");
     expect(derivarPoStatus("2026-12-01", 2026)).toBe("CARRYOVER");
-    expect(derivarPoStatus("2027-11-14", 2027)).toBe("CONFIRMED");
+    expect(derivarPoStatus("2027-11-12", 2027)).toBe("CONFIRMED");
+    expect(derivarPoStatus("2027-11-13", 2027)).toBe("AT_RISK");
   });
 });
 

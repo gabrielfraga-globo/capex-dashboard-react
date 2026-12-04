@@ -57,6 +57,7 @@ function classificar(cur: CommitmentCuration | null, pagamento: string | null, c
     case "NO_VISIBILITY":
       return "NO_VISIBILITY";
     case "CONFIRMED":
+      if (cur.cashForecast === "CAIXA_EXERCICIO") return "CONFIRMED_IN_YEAR";
       if (!pagamento) return "CONFIRMED_NO_DATE";
       return pagamento <= corte ? "CONFIRMED_IN_YEAR" : "CARRYOVER";
   }
@@ -98,9 +99,10 @@ export function mergearRadar(
     // Decisão nova (classificação do gestor): o estado escolhido manda, não a data de entrega derivada.
     const isDecisaoNova = !!cur && (cur.cashForecast != null || cur.forecastPaymentDate != null);
     if (cur && isDecisaoNova) {
+      const cashForecast = cur.cashForecast ?? (cur.forecastPaymentDate && cur.forecastPaymentDate > corte ? "CAIXA_PROXIMO_EXERCICIO" : "CAIXA_EXERCICIO");
       const status =
-        cur.cashForecast === "NAO_OCORRE" ? "CANCELLED"
-        : cur.forecastPaymentDate && cur.forecastPaymentDate > corte ? "CARRYOVER"
+        cashForecast === "NAO_OCORRE" ? "CANCELLED"
+        : cashForecast === "CAIXA_PROXIMO_EXERCICIO" ? "CARRYOVER"
         : cur.confidence === "INCERTO" ? "AT_RISK"
         : "CONFIRMED";
       cur = { ...cur, poStatus: status };
