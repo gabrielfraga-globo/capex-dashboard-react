@@ -104,6 +104,12 @@ function addDays(dateIso: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+function poStatusFromCashForecast(cashForecast: CashForecast, confidence: DecisionConfidence | null): PoStatus {
+  if (cashForecast === "NAO_OCORRE") return "CANCELLED";
+  if (cashForecast === "CAIXA_PROXIMO_EXERCICIO") return "CARRYOVER";
+  return confidence === "INCERTO" ? "AT_RISK" : "CONFIRMED";
+}
+
 function inferMode(body: Record<string, unknown>): CurationWriteMode {
   if (hasAnyDecisionField(body)) return "DECISAO";
   if (hasAnyOperationalField(body)) return "OPERACIONAL";
@@ -201,24 +207,22 @@ export function buildCurationWrite(
   const confidence = body.confidence == null ? null : (String(body.confidence) as DecisionConfidence);
   const nonOccurrenceReason = body.nonOccurrenceReason == null ? null : (String(body.nonOccurrenceReason) as NonOccurrenceReason);
 
-  let nextEstimatedDeliveryDate: string | null = null;
   let nextPoStatus: PoStatus = "NO_VISIBILITY";
-
-  if (cashForecast === "NAO_OCORRE") {
-    nextPoStatus = "CANCELLED";
+  if (cashForecast != null) {
+    nextPoStatus = poStatusFromCashForecast(cashForecast, confidence);
   } else if (forecastPaymentDate != null) {
     const limit = `${exerciseYear}-12-31`;
-    if (forecastPaymentDate <= limit) {
-      nextPoStatus = confidence === "INCERTO" ? "AT_RISK" : "CONFIRMED";
-      nextEstimatedDeliveryDate = addDays(forecastPaymentDate, -PAYMENT_LEAD_DAYS);
-    } else {
-      nextPoStatus = "CARRYOVER";
-      nextEstimatedDeliveryDate = addDays(forecastPaymentDate, -PAYMENT_LEAD_DAYS);
-    }
+    nextPoStatus = forecastPaymentDate <= limit ? (confidence === "INCERTO" ? "AT_RISK" : "CONFIRMED") : "CARRYOVER";
   }
 
   set("po_status", nextPoStatus);
-  set("estimated_delivery_date", nextEstimatedDeliveryDate);
+  if (cashForecast === "NAO_OCORRE") {
+    set("estimated_delivery_date", null);
+  } else if (forecastPaymentDate != null) {
+    set("estimated_delivery_date", addDays(forecastPaymentDate, -PAYMENT_LEAD_DAYS));
+  } else if (Object.prototype.hasOwnProperty.call(body, "estimatedDeliveryDate")) {
+    set("estimated_delivery_date", paraDataIso(body.estimatedDeliveryDate));
+  }
   if (Object.prototype.hasOwnProperty.call(body, "notes")) {
     set("notes", normalizeText(body.notes, 2000));
   }

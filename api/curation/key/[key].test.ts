@@ -127,7 +127,7 @@ describe("PUT /api/curation/key/:commitmentKey", () => {
       ["RC:RC9|OC:OC9|PPM:9"]
     );
     expect(rows[0].po_status).toBe("CONFIRMED");
-    expect(new Date(rows[0].estimated_delivery_date).toISOString().slice(0, 10)).toBe("2026-11-15");
+    expect(new Date(rows[0].estimated_delivery_date).toISOString().slice(0, 10)).toBe("2026-10-27");
     expect(rows[0].cash_forecast).toBeNull();
     expect(rows[0].non_occurrence_reason).toBeNull();
     expect(new Date(rows[0].forecast_payment_date).toISOString().slice(0, 10)).toBe("2026-12-15");
@@ -138,6 +138,64 @@ describe("PUT /api/curation/key/:commitmentKey", () => {
     expect(rows[0].payment_mode).toBe("NORMAL");
     expect(rows[0].priority).toBe("ALTA");
     expect(rows[0].decision_stage).toBe("DECISAO_GESTOR");
+  });
+
+  it.each([
+    ["CAIXA_EXERCICIO", "CONFIRMADO", "CONFIRMED"],
+    ["CAIXA_EXERCICIO", "INCERTO", "AT_RISK"],
+    ["CAIXA_PROXIMO_EXERCICIO", "CONFIRMADO", "CARRYOVER"],
+  ])("cashForecast %s com confidence %s grava po_status %s", async (cashForecast, confidence, poStatus) => {
+    const pool = criarPoolDeTeste();
+    const req = criarReq({
+      query: { key: "RC:RC12|OC:OC12|PPM:12" },
+      body: {
+        estimatedDeliveryDate: null,
+        poStatus: "NO_VISIBILITY",
+        notes: null,
+        sourceValue: 250,
+        exerciseYear: 2026,
+        cashForecast,
+        confidence,
+      },
+    });
+    const { res, getStatus } = criarRes();
+
+    await handlePutKey(pool, req, res);
+
+    expect(getStatus()).toBe(201);
+    const { rows } = await pool.query(
+      `SELECT po_status, cash_forecast FROM commitment_curation WHERE commitment_key = $1`,
+      ["RC:RC12|OC:OC12|PPM:12"]
+    );
+    expect(rows[0].po_status).toBe(poStatus);
+    expect(rows[0].cash_forecast).toBe(cashForecast);
+  });
+
+  it("CAIXA_EXERCICIO com data no exercício seguinte retorna 400 e não grava nada", async () => {
+    const pool = criarPoolDeTeste();
+    const req = criarReq({
+      query: { key: "RC:RC13|OC:OC13|PPM:13" },
+      body: {
+        estimatedDeliveryDate: null,
+        poStatus: "NO_VISIBILITY",
+        notes: null,
+        sourceValue: 250,
+        exerciseYear: 2026,
+        cashForecast: "CAIXA_EXERCICIO",
+        confidence: "CONFIRMADO",
+        forecastPaymentDate: "2027-01-05",
+      },
+    });
+    const { res, getStatus } = criarRes();
+
+    await handlePutKey(pool, req, res);
+
+    expect(getStatus()).toBe(400);
+    const { rows } = await pool.query(
+      `SELECT commitment_key FROM commitment_curation WHERE commitment_key = $1`,
+      ["RC:RC13|OC:OC13|PPM:13"]
+    );
+    expect(rows).toHaveLength(0);
   });
 
   it("registro com decisão nova + nextAction -> PUT LEGADO zera decisão e preserva nextAction", async () => {

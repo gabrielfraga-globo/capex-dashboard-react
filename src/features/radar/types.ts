@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { PaymentRecord } from "./payment.js";
+import { DELIVERY_TO_NF_DAYS, NF_TO_PAYMENT_DAYS } from "./stageConfig.js";
 
 export const PO_STATUS = ['CONFIRMED', 'AT_RISK', 'CARRYOVER', 'CANCELLED', 'NO_VISIBILITY'] as const;
 export type PoStatus = (typeof PO_STATUS)[number];
@@ -16,7 +17,7 @@ export type DecisionBlocker = 'APROVACAO' | 'COTACAO_LICITACAO' | 'CONTRATO' | '
 export type PaymentMode = 'NORMAL' | 'ANTECIPADO' | 'MEDICAO_MENSAL';
 export type PriorityLevel = 'ALTA' | 'MEDIA' | 'BAIXA';
 
-export const CASH_FORECAST = ['NAO_OCORRE'] as const;
+export const CASH_FORECAST = ['CAIXA_EXERCICIO', 'CAIXA_PROXIMO_EXERCICIO', 'NAO_OCORRE'] as const;
 export const CONFIDENCE_LEVELS = ['CONFIRMADO', 'PROVAVEL', 'INCERTO'] as const;
 export const NON_OCCURRENCE_REASONS = ['CANCELAR', 'REDUZIR', 'TROCAR_FORNECEDOR', 'ENCERRAR_SALDO', 'LEGADO'] as const;
 export const BLOCKER_VALUES = ['APROVACAO', 'COTACAO_LICITACAO', 'CONTRATO', 'PROPOSTA_FORNECEDOR', 'PRAZO_FORNECEDOR', 'IMPORTACAO', 'ENTREGA_PARCIAL', 'RECEBIMENTO', 'NF', 'ORCAMENTO', 'SEM_BLOQUEIO'] as const;
@@ -33,7 +34,7 @@ export type CashBucket =
   | 'CANCELLED'
   | 'NOT_CURATED';
 
-export const PAYMENT_LEAD_DAYS = 30;
+export const PAYMENT_LEAD_DAYS = DELIVERY_TO_NF_DAYS + NF_TO_PAYMENT_DAYS;
 export const PENDING_OC = 'PENDING';
 
 export const RADAR_CARD_BUCKETS = {

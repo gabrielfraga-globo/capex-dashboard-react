@@ -126,7 +126,7 @@ describe("PUT /api/curation/rc/:rc", () => {
       ["RC:RC9|OC:OC9|PPM:9"]
     );
     expect(rows[0].po_status).toBe("CARRYOVER");
-    expect(new Date(rows[0].estimated_delivery_date).toISOString().slice(0, 10)).toBe("2026-12-11");
+    expect(new Date(rows[0].estimated_delivery_date).toISOString().slice(0, 10)).toBe("2026-11-22");
     expect(rows[0].cash_forecast).toBeNull();
     expect(rows[0].non_occurrence_reason).toBeNull();
     expect(rows[0].payment_date_adjusted).toBe(true);

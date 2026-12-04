@@ -333,7 +333,7 @@ describe("mergearRadar — herança, staleness e RC mista", () => {
     const curationMap: CurationMap = {
       [confirmedInYear.commitmentKey]: makeCuration(confirmedInYear.commitmentKey, {
         poStatus: "CONFIRMED",
-        estimatedDeliveryDate: "2026-11-14",
+        estimatedDeliveryDate: "2026-11-12",
       }),
       [atRiskStart.commitmentKey]: makeCuration(atRiskStart.commitmentKey, {
         poStatus: "CONFIRMED",

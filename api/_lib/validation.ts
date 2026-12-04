@@ -127,7 +127,27 @@ export function validarCorpoDeCuradoria(body: CorpoDeCuradoria): { poStatus?: Po
 
   if (body.cashForecast != null) {
     if (typeof body.cashForecast !== "string" || !(CASH_FORECAST as readonly string[]).includes(body.cashForecast)) {
-      throw new ValidationError("cashForecast inválido. O valor aceito é 'NAO_OCORRE'");
+      throw new ValidationError(
+        "cashForecast inválido. Valores aceitos: 'CAIXA_EXERCICIO', 'CAIXA_PROXIMO_EXERCICIO', 'NAO_OCORRE'"
+      );
+    }
+  }
+
+  if (body.cashForecast === "CAIXA_EXERCICIO" || body.cashForecast === "CAIXA_PROXIMO_EXERCICIO") {
+    const exerciseYear = validarExerciseYear(body.exerciseYear);
+    if (exerciseYear != null && body.forecastPaymentDate != null) {
+      const limite = `${exerciseYear}-12-31`;
+      const data = String(body.forecastPaymentDate);
+      const incoerente =
+        (body.cashForecast === "CAIXA_EXERCICIO" && data > limite) ||
+        (body.cashForecast === "CAIXA_PROXIMO_EXERCICIO" && data <= limite);
+      if (incoerente) {
+        const anoDaData = body.cashForecast === "CAIXA_EXERCICIO" ? exerciseYear + 1 : exerciseYear;
+        const anoCaixa = body.cashForecast === "CAIXA_EXERCICIO" ? exerciseYear : exerciseYear + 1;
+        throw new ValidationError(
+          `Data de pagamento em ${anoDaData} não combina com Caixa ${String(anoCaixa).slice(2)}.`
+        );
+      }
     }
   }
 
