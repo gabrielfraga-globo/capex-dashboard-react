@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload, deliveryFromPayment, paymentFromDelivery } from "./operational";
+import { buildOperationalRows, buildPipelineCounters, ehNaoConfirmada, ehPagamentoParcial, STAGE_LABELS, suggestClassification, buildClassificationPayload } from "./operational";
 import { effectiveCriticality, buildRadarSummary, buildDeltaCaixa } from "./executive";
 import { buildFechamento } from "../../domain/fechamento";
 import { ordenarLinhas, proximaOrdem, type ChaveOrdemOperacional, type OrdemOperacional } from "./ordenacaoOperacional";
@@ -27,12 +27,13 @@ interface Props {
   buscaAtiva?: boolean;
 }
 
-const ENUM_LABELS: Record<string, string> = {
+export const ENUM_LABELS: Record<string, string> = {
   CANCELAR: "Cancelar", REDUZIR: "Reduzir", TROCAR_FORNECEDOR: "Trocar fornecedor", ENCERRAR_SALDO: "Encerrar saldo",
 };
 
 /** Largura da coluna Crit. (OperationalColGroup), usada para fixar a coluna RC logo após ela. */
 const RC_STICKY_LEFT = 40;
+export type Estado = "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE";
 const PAYMENT_ROW_BG = "color-mix(in srgb, var(--color-card-alt) 40%, var(--color-card))";
 
 function fmtDate(iso: string | null | undefined): string {
@@ -117,7 +118,10 @@ function PaymentRowReadOnly({ row }: { row: OperationalRow }) {
 }
 
 function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarRc, erroDe }: { row: OperationalRow, exerciseYear: number, bundle: CommitmentSourceBundle, referenceDateStr: string, salvarRc: Props["salvarRc"], erroDe: Props["erroDe"] }) {
-  const [editingDelivery, setEditingDelivery] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [excecaoEstado, setExcecaoEstado] = useState<Estado | null>(null);
+  const [justificativa, setJustificativa] = useState("");
   const [editingAction, setEditingAction] = useState<boolean>(false);
   const [actionVal, setActionVal] = useState(row.nextAction || "");
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -132,14 +136,15 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
     return () => document.removeEventListener("mousedown", fechar);
   }, [critPopoverOpen]);
   const actionInputRef = useRef<HTMLInputElement>(null);
-  const deliveryInputRef = useRef<HTMLInputElement>(null);
+  const paymentInputRef = useRef<HTMLInputElement>(null);
 
   const rcCommitments = bundle.commitments.filter(c => c.rc === row.rc);
   const targets = rcCommitments.map(c => ({ commitmentKey: c.commitmentKey, sourceValue: c.sourceValue }));
   
   const suggestedClass = suggestClassification(row, exerciseYear);
+  const paymentExceptionReason = row.effectiveCuration?.paymentExceptionReason ?? null;
   
-  let currentClass: string | null = null;
+  let currentClass: Estado | null = null;
   if (row.forecast === "NAO_OCORRE") currentClass = "NAO_OCORRE";
   else if (row.forecast === "CAIXA_PROXIMO_EXERCICIO") currentClass = "CAIXA_27";
   else if (row.confidence === "INCERTO") currentClass = "EM_RISCO";
@@ -160,44 +165,62 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
     } catch (e: any) { alert(e.message); }
   };
 
-  const payment = row.forecastPaymentDate ?? row.suggestedPaymentDate;
-  const deliveryDateDisplayed = payment ? deliveryFromPayment(payment) : null;
+
 
   useEffect(() => {
     if (editingAction && actionInputRef.current) actionInputRef.current.focus();
   }, [editingAction]);
 
   useEffect(() => {
-    if (editingDelivery !== null && deliveryInputRef.current) deliveryInputRef.current.focus();
-  }, [editingDelivery]);
+    if (editingPayment !== null && paymentInputRef.current) paymentInputRef.current.focus();
+  }, [editingPayment]);
 
-  const doSave = async (estado: any, options: any) => {
+  /** Grava a decisão; devolve false quando a API recusa (o erro já vai para erroDe). */
+  const doSave = async (estado: Estado, options: { dataPagamento?: string | null; motivo?: NonOccurrenceReason | null; justificativa?: string | null }) => {
     const payload = buildClassificationPayload(row, estado, options, exerciseYear);
-    await salvarRc(row.rc, { ...payload, targets, sourceValue: row.value } as RcCurationUpsertRequest);
+    const res = await salvarRc(row.rc, { ...payload, targets, sourceValue: row.value } as RcCurationUpsertRequest);
+    return res !== null;
   };
 
-  const handleClassify = async (estado: "CAIXA_26" | "EM_RISCO" | "CAIXA_27" | "NAO_OCORRE", motivo?: NonOccurrenceReason) => {
+  /** Erro de data incoerente: mostra na linha, abre o campo de data e não grava. */
+  const falharData = (mensagem: string) => {
+    setPaymentError(mensagem);
+    setEditingPayment(row.forecastPaymentDate ?? "");
+  };
+
+  const aplicar = async (estado: Estado, motivo?: NonOccurrenceReason, justificativaDecisao?: string | null) => {
+    setPaymentError(null);
     try {
-      await doSave(estado, { dataPagamento: deliveryDateDisplayed ? paymentFromDelivery(deliveryDateDisplayed) : null, motivo });
-      setPopoverOpen(false);
-    } catch (e: any) {
-      if (e.message === "Informe a entrega esperada") {
-        setEditingDelivery(deliveryDateDisplayed || "");
-      } else {
-        alert(e.message);
+      const ok = await doSave(estado, { dataPagamento: row.forecastPaymentDate ?? null, motivo, justificativa: justificativaDecisao ?? paymentExceptionReason });
+      if (ok) {
+        setPopoverOpen(false);
+        setExcecaoEstado(null);
+        setJustificativa("");
       }
+    } catch (e) {
+      falharData(e instanceof Error ? e.message : "Não foi possível salvar.");
     }
   };
 
-  const saveDelivery = async () => {
-    const val = editingDelivery;
-    setEditingDelivery(null);
-    if (!val || val === deliveryDateDisplayed) return;
+  const clicarEstado = (estado: Estado) => {
+    if (estado === "NAO_OCORRE") { setPopoverOpen(!popoverOpen); return; }
+    if (suggestedClass && estado !== suggestedClass) { setExcecaoEstado(estado); return; }
+    aplicar(estado);
+  };
+
+  const savePayment = async () => {
+    const val = editingPayment;
+    if (val === null) return;
+    setEditingPayment(null);
+    if (val === (row.forecastPaymentDate ?? "")) { setPaymentError(null); return; }
+    const estado = currentClass || suggestedClass;
+    if (!estado) { falharData("Escolha a previsão de caixa antes de informar a data."); return; }
+    setPaymentError(null);
     try {
-      const estado = currentClass || suggestedClass;
-      if (estado === "NAO_OCORRE") return;
-      await doSave(estado, { dataPagamento: paymentFromDelivery(val) });
-    } catch (e: any) { alert(e.message); }
+      await doSave(estado, { dataPagamento: val || null, justificativa: paymentExceptionReason });
+    } catch (e) {
+      falharData(e instanceof Error ? e.message : "Não foi possível salvar a data.");
+    }
   };
 
   const saveAction = async () => {
@@ -233,10 +256,7 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
       <button 
         key={estado}
         className={cls}
-        onClick={() => {
-          if (estado === "NAO_OCORRE") setPopoverOpen(!popoverOpen);
-          else handleClassify(estado as any);
-        }}
+        onClick={() => clicarEstado(estado as Estado)}
       >
         {label}
         {isSuggested && <span className="block text-[8px] opacity-70">Sugerido</span>}
@@ -298,31 +318,40 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
             {(() => { const ds = displayStage(row); return ds ? DISPLAY_STAGE_LABELS[ds] : (STAGE_LABELS[row.stage] ?? row.stage); })()}
           </div>
           <div className="mt-0.5 text-[11px] text-text-muted truncate" title={row.owner}>{row.owner || "—"}</div>
+          {(row.stage === "E5" || row.stage === "E6") && (
+            <div className="text-[10px] text-text-muted">Recebido</div>
+          )}
         </td>
         <td className="p-2 text-right whitespace-nowrap" title={row.stage === "E4" ? "E4: dias de atraso" : "Dias na etapa"}>
           {row.daysInStage == null ? "—" : row.stage === "E4" ? (row.daysInStage < 0 ? `faltam ${-row.daysInStage}` : `${row.daysInStage} atraso`) : row.daysInStage}
         </td>
         <td className="p-2 whitespace-nowrap text-text text-xs">
-          {editingDelivery !== null ? (
+          {editingPayment !== null ? (
             <input 
-              ref={deliveryInputRef}
+              ref={paymentInputRef}
               type="date" 
-              className="border border-border bg-card text-text rounded px-1 py-0.5 w-28 text-xs" 
-              value={editingDelivery} 
-              onChange={e => setEditingDelivery(e.target.value)} 
-              onBlur={saveDelivery}
-              onKeyDown={e => e.key === "Enter" && saveDelivery()}
+              aria-label="Pagto previsto"
+              className={`border bg-card text-text rounded px-1 py-0.5 w-28 text-xs ${paymentError ? "border-risk-critico" : "border-border"}`}
+              value={editingPayment} 
+              onChange={e => setEditingPayment(e.target.value)} 
+              onBlur={savePayment}
+              onKeyDown={e => e.key === "Enter" && savePayment()}
             />
           ) : (
             <div 
               className={`cursor-pointer hover:underline ${!isConfirmed ? 'text-text-muted' : ''}`} 
-              onClick={() => { if (activeClass !== "NAO_OCORRE" && row.stage !== "E5" && row.stage !== "E6") setEditingDelivery(deliveryDateDisplayed || "") }}
-              title="Entrega esperada"
+              onClick={() => { if (activeClass !== "NAO_OCORRE") { setPaymentError(null); setEditingPayment(row.forecastPaymentDate ?? "") } }}
+              title={row.forecastPaymentDate ? "Pagto previsto (informado)" : "Pagto previsto (sugerido pelo sistema)"}
             >
-              {row.stage === "E5" || row.stage === "E6" ? "Recebido" : fmtDate(deliveryDateDisplayed)}
+              {row.forecastPaymentDate ? fmtDate(row.forecastPaymentDate) : <span className="text-text-faint">{fmtDate(row.suggestedPaymentDate)}</span>}
             </div>
           )}
+          {paymentExceptionReason && (
+            <span className="inline-block mt-0.5 px-1 rounded bg-warn/15 text-[9px] text-warn font-medium" title={paymentExceptionReason}>exceção</span>
+          )}
+          {paymentError && <div className="text-[10px] text-risk-critico mt-1 whitespace-normal">{paymentError}</div>}
         </td>
+
         <td className="p-2">
           <div className="flex items-center gap-1">
             {editingAction ? (
@@ -359,11 +388,37 @@ function RcRowOperational({ row, exerciseYear, bundle, referenceDateStr, salvarR
                   <button 
                     key={r} 
                     className="block w-full text-left px-2 py-1 text-xs hover:bg-muted rounded"
-                    onClick={() => handleClassify("NAO_OCORRE", r)}
+                    onClick={() => { setPopoverOpen(false); aplicar("NAO_OCORRE", r); }}
                   >
                     {ENUM_LABELS[r] ?? r}
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+          {excecaoEstado && (
+            <div
+              className="absolute right-0 top-full mt-1 z-10 w-56 bg-card border border-border shadow-lg rounded p-2"
+              onKeyDown={e => { if (e.key === "Escape") { setExcecaoEstado(null); setJustificativa(""); } }}
+            >
+              <div className="text-[10px] font-bold mb-1">Classificar contra a sugestão</div>
+              <div className="text-[10px] text-text-muted mb-2">
+                Sugestão: {ENUM_LABELS[suggestedClass ?? ""] ?? suggestedClass ?? "—"} → {ENUM_LABELS[excecaoEstado] ?? excecaoEstado}
+              </div>
+              <input
+                autoFocus
+                type="text"
+                maxLength={120}
+                placeholder="Motivo (opcional)"
+                aria-label="Motivo da exceção"
+                className="border border-border bg-card text-text rounded px-1 py-0.5 w-full text-xs mb-2"
+                value={justificativa}
+                onChange={e => setJustificativa(e.target.value)}
+              />
+              <div className="flex justify-end gap-1">
+                <button className="px-2 py-1 text-[10px] rounded hover:bg-muted" onClick={() => { setExcecaoEstado(null); setJustificativa(""); }}>Cancelar</button>
+                <button className="px-2 py-1 text-[10px] rounded border border-border hover:bg-muted" onClick={() => aplicar(excecaoEstado, undefined, null)}>Salvar sem motivo</button>
+                <button className="px-2 py-1 text-[10px] rounded bg-accent text-accent-fg" onClick={() => aplicar(excecaoEstado, undefined, justificativa.trim() || null)}>Salvar</button>
               </div>
             </div>
           )}
@@ -756,7 +811,7 @@ export function OperationalTable({
               <th aria-sort={ariaSort("valor")} className="p-2 font-medium text-right">{cabecalho("valor", "Valor", true)}</th>
               <th aria-sort={ariaSort("etapa")} className="p-2 font-medium">{cabecalho("etapa", "Etapa")}</th>
               <th aria-sort={ariaSort("dias")} className="p-2 font-medium text-right">{cabecalho("dias", "Dias", true)}</th>
-              <th aria-sort={ariaSort("entrega")} className="p-2 font-medium">{cabecalho("entrega", "Entrega esperada")}</th>
+              <th aria-sort={ariaSort("entrega")} className="p-2 font-medium">{cabecalho("entrega", "Pagto previsto")}</th>
               <th aria-sort={ariaSort("proximaAcao")} className="p-2 font-medium">{cabecalho("proximaAcao", "Próxima ação")}</th>
               <th aria-sort={ariaSort("previsao")} className="p-2 font-medium">{cabecalho("previsao", "Previsão caixa")}</th>
             </tr>

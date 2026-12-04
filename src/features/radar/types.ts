@@ -234,9 +234,10 @@ export interface RadarSummary {
 
 /** Corpo de requisição para curar uma chave individual. */
 export interface CurationUpsertRequest {
-  estimatedDeliveryDate: string | null;
-  poStatus: PoStatus;
-  notes: string | null;
+  /** Campos do modo legado: payloads de decisão não os enviam (a API deriva o status). */
+  estimatedDeliveryDate?: string | null;
+  poStatus?: PoStatus;
+  notes?: string | null;
   sourceValue: number;
   exerciseYear?: number;
   forecastPaymentDate?: string | null;

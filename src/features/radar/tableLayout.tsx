@@ -12,8 +12,8 @@ export function CommitmentColGroup() {
       <col className="w-[210px]" />
       <col className="w-[120px]" />
       <col className="w-[64px]" />
-      <col className="w-[115px]" />
       <col className="w-[90px]" />
+      <col className="w-[115px]" />
       <col className="w-[125px]" />
       <col className="w-[160px]" />
       <col className="w-[100px]" />

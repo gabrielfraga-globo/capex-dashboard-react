@@ -12,6 +12,7 @@ import { CommitmentTable } from "./CommitmentTable";
 import { OperationalTable } from "./OperationalTable";
 import { useCuration } from "./useCuration";
 import { precisaAtencao } from "./RcRow";
+import { buildOperationalRows, type OperationalRow } from "./operational";
 import { poStatusLabel } from "./status";
 import { RADAR_CARD_BUCKETS, type CashBucket } from "./types";
 
@@ -83,6 +84,12 @@ export function RadarPage({ initialTab = "operacional" }: { initialTab?: "curado
   );
 
   const rcsPendentes = useMemo(() => rcViewsFiltradas.filter(precisaAtencao).length, [rcViewsFiltradas]);
+
+  // Mesma leitura da aba Operacional (classificação por RC): a Curadoria mostra e grava com a mesma regra.
+  const operacionalPorRc = useMemo(() => {
+    if (!bundle) return new Map<string, OperationalRow>();
+    return new Map(buildOperationalRows(bundle, curationMap, bundle.generatedAt).map((r) => [r.rc, r]));
+  }, [bundle, curationMap]);
 
   // Os KPIs do topo somam os baldes das RCs que passam no recorte (cada RC mantém o valor total)
   const somaBalde = (balde: CashBucket) => rcViewsFiltradas.reduce((acc, rc) => acc + rc.buckets[balde], 0);
@@ -229,6 +236,7 @@ export function RadarPage({ initialTab = "operacional" }: { initialTab?: "curado
             <CommitmentTable
               rcViews={rcViewsFiltradas}
               exerciseYear={resumo.exerciseYear}
+              operacionalPorRc={operacionalPorRc}
               isSaving={isSaving}
               erroDe={erroDe}
               onSalvarRc={salvarRc}

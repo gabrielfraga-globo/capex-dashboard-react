@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { CurationUpsertRequest, RcCurationUpsertRequest, RcCurationUpsertResponse, RcView } from "./types";
 import { RcRow } from "./RcRow";
+import type { OperationalRow } from "./operational";
 import { NUMERIC_COLUMNS, ordenarRcViews, type SortDirection, type SortKey } from "./tableSorting";
 import { COMMITMENT_TABLE_WIDTH, CommitmentColGroup, OverflowText } from "./tableLayout";
 import { ScrollTable } from "../../components/ui/ScrollTable";
@@ -29,13 +30,14 @@ function SortHeader({ label, sortKey, activeKey, direction, onSort, className = 
 interface CommitmentTableProps {
   rcViews: RcView[];
   exerciseYear: number;
+  operacionalPorRc: Map<string, OperationalRow>;
   isSaving: (chave: string) => boolean;
   erroDe: (chave: string) => string | null;
   onSalvarRc: (rc: string, payload: RcCurationUpsertRequest) => Promise<RcCurationUpsertResponse | null>;
   onSalvarChave: (chave: string, payload: CurationUpsertRequest) => Promise<boolean>;
 }
 
-export function CommitmentTable({ rcViews, exerciseYear, isSaving, erroDe, onSalvarRc, onSalvarChave }: CommitmentTableProps) {
+export function CommitmentTable({ rcViews, exerciseYear, operacionalPorRc, isSaving, erroDe, onSalvarRc, onSalvarChave }: CommitmentTableProps) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
@@ -95,6 +97,7 @@ export function CommitmentTable({ rcViews, exerciseYear, isSaving, erroDe, onSal
             <RcRow
               key={rc.rc}
               rcView={rc}
+              operacional={operacionalPorRc.get(rc.rc)}
               exerciseYear={exerciseYear}
               isSavingRc={isSaving(`rc:${rc.rc}`)}
               errorRc={erroDe(`rc:${rc.rc}`)}

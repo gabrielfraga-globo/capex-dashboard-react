@@ -174,6 +174,32 @@ describe("classificação do gestor → cartões (mergearRadar)", () => {
   });
 });
 
+describe("Curadoria e Operacional mostram a mesma classificação (teste 10)", () => {
+  it("RC só com forecastPaymentDate 2027-01-21, sem cashForecast, é Caixa 27 nas duas abas", () => {
+    const bundle = bundleData as unknown as CommitmentSourceBundle;
+    const rc = bundle.rcGroups[0].rc;
+    const chaves = bundle.commitments.filter((c) => c.rc === rc).map((c) => c.commitmentKey);
+    const curations = Object.fromEntries(
+      chaves.map((commitmentKey) => [
+        commitmentKey,
+        {
+          commitmentKey, estimatedDeliveryDate: null, poStatus: "NO_VISIBILITY", notes: null, forecastPaymentDate: "2027-01-21",
+          sourceValueAtCuration: 0, curationLevel: "RC", inheritedFromKey: null, updatedBy: "t", updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ])
+    ) as unknown as CurationMap;
+
+    // A aba Curadoria (RcRow) recebe a mesma OperationalRow da aba Operacional, indexada por RC.
+    const porRc = new Map(buildOperationalRows(bundle, curations, bundle.generatedAt).map((r) => [r.rc, r]));
+    const linha = porRc.get(rc)!;
+    expect(linha.classification).toBe("CAIXA_27");
+    expect(linha.isClassificationConfirmed).toBe(true);
+
+    const buckets = mergearRadar(bundle, curations, bundle.exerciseYear).views.filter((v) => v.rc === rc).map((v) => v.bucket);
+    expect(new Set(buckets)).toEqual(new Set(["CARRYOVER"]));
+  });
+});
+
 describe("suggestClassification", () => {
   const row = (stage: string, date: string | null, subState = "NONE") =>
     ({ stage, subState, suggestedPaymentDate: date }) as unknown as Parameters<typeof suggestClassification>[0];

@@ -128,6 +128,7 @@ export function useCuration(): UseCurationResult {
         const atual = prev[chave];
         const next = { ...prev };
         next[chave] = {
+          ...(atual ?? {}),
           commitmentKey: chave,
           estimatedDeliveryDate: patch.estimatedDeliveryDate ?? atual?.estimatedDeliveryDate ?? null,
           poStatus: patch.poStatus ?? atual?.poStatus ?? "AT_RISK",
