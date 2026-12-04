@@ -39,6 +39,9 @@ function rotuloEstado(estado: Estado, exerciseYear: number): string {
 
 type DecisaoPayload = Omit<CurationUpsertRequest, "sourceValue">;
 
+/** Salvar nota nunca altera a classificação: a API grava só a coluna notes. */
+type NotaPayload = { exerciseYear: number; notes: string | null };
+
 /** Volta a linha a "não classificada". Sem campos legados: a API grava em modo DECISAO. */
 function payloadLimparDecisao(exerciseYear: number): DecisaoPayload {
   return {
@@ -201,8 +204,8 @@ export function RcRow({
   const justificativaAtual = rcView.effectiveCuration?.paymentExceptionReason ?? null;
 
   /** Sempre modo DECISAO (nunca envia poStatus/estimatedDeliveryDate). */
-  async function gravar(montar: () => DecisaoPayload): Promise<boolean> {
-    let payload: DecisaoPayload;
+  async function gravar(montar: () => DecisaoPayload | NotaPayload): Promise<boolean> {
+    let payload: DecisaoPayload | NotaPayload;
     try {
       payload = montar();
     } catch (e) {
@@ -235,15 +238,11 @@ export function RcRow({
     const dataMudou = draft.dataMasked !== antes.dataMasked;
     const atual = draft;
     const row = operacional;
-    const ok = await gravar(() => {
+    const ok = await gravar((): DecisaoPayload | NotaPayload => {
       // Data nova confirma a classificação exibida (sugerida ou não); o ano nunca é trocado pela data.
-      const base = dataMudou
-        ? {
-            ...buildClassificationPayload(row, row.classification, { dataPagamento: iso, justificativa: justificativaAtual }, exerciseYear),
-            ...(iso === null ? { forecastPaymentDate: null } : {}),
-          }
-        : payloadManterDecisao(row, rcView.effectiveCuration, exerciseYear);
-      return { ...base, notes: atual.nota || null };
+      if (!dataMudou) return { exerciseYear, notes: atual.nota || null };
+      const base = buildClassificationPayload(row, row.classification, { dataPagamento: iso, justificativa: justificativaAtual }, exerciseYear);
+      return { ...base, ...(iso === null ? { forecastPaymentDate: null } : {}), notes: atual.nota || null };
     });
     if (!ok) {
       setDraft(antes);

@@ -10,7 +10,7 @@ import type {
 } from "../../src/features/radar/types.js";
 import { PAYMENT_LEAD_DAYS } from "../../src/features/radar/types.js";
 
-export type CurationWriteMode = "DECISAO" | "LEGADO" | "OPERACIONAL";
+export type CurationWriteMode = "DECISAO" | "LEGADO" | "NOTAS" | "OPERACIONAL";
 
 const NEW_DECISION_FIELDS = [
   "forecastPaymentDate",
@@ -110,9 +110,21 @@ function poStatusFromCashForecast(cashForecast: CashForecast, confidence: Decisi
   return confidence === "INCERTO" ? "AT_RISK" : "CONFIRMED";
 }
 
+/** Corpo que só altera a nota: não toca classificação, datas, status nem motivo. */
+function isNotasOnly(body: Record<string, unknown>): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(body, "notes") &&
+    body.poStatus == null &&
+    !Object.prototype.hasOwnProperty.call(body, "estimatedDeliveryDate") &&
+    !hasAnyDecisionField(body) &&
+    !hasAnyOperationalField(body)
+  );
+}
+
 function inferMode(body: Record<string, unknown>): CurationWriteMode {
   if (hasAnyDecisionField(body)) return "DECISAO";
   if (hasAnyOperationalField(body)) return "OPERACIONAL";
+  if (isNotasOnly(body)) return "NOTAS";
   return "LEGADO";
 }
 
@@ -165,6 +177,11 @@ export function buildCurationWrite(
       }
     }
   };
+
+  if (mode === "NOTAS") {
+    set("notes", normalizeText(body.notes, 2000));
+    return { mode, columns };
+  }
 
   if (mode === "LEGADO") {
     if (Object.prototype.hasOwnProperty.call(body, "poStatus") && body.poStatus != null) {

@@ -45,11 +45,12 @@ export async function handlePutKey(pool: Pool, req: VercelRequest, res: VercelRe
     const client = await pool.connect();
     let inserted = false;
     let write: ReturnType<typeof buildCurationWrite>;
+    let savedRow: Record<string, unknown> | null = null;
     try {
       await client.query("BEGIN");
 
       const existing = await client.query(
-        `SELECT * FROM commitment_curation WHERE commitment_key = $1`,
+        `SELECT * FROM commitment_curation WHERE commitment_key = $1 FOR UPDATE`,
         [key]
       );
       inserted = existing.rowCount === 0;
@@ -72,6 +73,9 @@ export async function handlePutKey(pool: Pool, req: VercelRequest, res: VercelRe
         payload.po_status = existing.rows[0]?.po_status ?? "NO_VISIBILITY";
         payload.estimated_delivery_date = existing.rows[0]?.estimated_delivery_date ?? null;
       }
+      if (write.mode === "NOTAS") {
+        payload.po_status = existing.rows[0]?.po_status ?? "NO_VISIBILITY";
+      }
 
       const updateColumns = CURATION_WRITE_COLUMN_WHITELIST.filter(
         (column) => column !== "source_value_at_curation" && Object.prototype.hasOwnProperty.call(payload, column)
@@ -93,7 +97,7 @@ export async function handlePutKey(pool: Pool, req: VercelRequest, res: VercelRe
         updatedAt,
       ];
 
-      await client.query(
+      const saved = await client.query(
         `INSERT INTO commitment_curation
            (${insertColumns.join(", ")})
          VALUES (${insertColumns.map((_, index) => `$${index + 1}`).join(", ")})
@@ -102,9 +106,11 @@ export async function handlePutKey(pool: Pool, req: VercelRequest, res: VercelRe
            curation_level = 'KEY',
            inherited_from_key = NULL,
            updated_by = EXCLUDED.updated_by,
-           updated_at = EXCLUDED.updated_at`,
+           updated_at = EXCLUDED.updated_at
+         RETURNING *`,
         insertValues
       );
+      savedRow = saved.rows[0] ?? null;
 
       await client.query(
         `INSERT INTO curation_audit (commitment_key, action, payload, actor)
@@ -132,7 +138,9 @@ export async function handlePutKey(pool: Pool, req: VercelRequest, res: VercelRe
     }
 
     const responsePayload: Record<string, unknown> = { ...write.columns, source_value_at_curation: sourceValue };
-    const curation: CommitmentCuration = rowToCuration({
+    const curation: CommitmentCuration = write.mode === "NOTAS" && savedRow != null
+      ? rowToCuration(savedRow)
+      : rowToCuration({
       commitment_key: key,
       estimated_delivery_date: responsePayload.estimated_delivery_date,
       po_status: responsePayload.po_status,

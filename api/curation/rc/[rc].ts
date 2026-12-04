@@ -66,7 +66,7 @@ export async function handlePutRc(pool: Pool, req: VercelRequest, res: VercelRes
 
       for (const target of targets) {
         const existing = await client.query(
-          `SELECT * FROM commitment_curation WHERE commitment_key = $1`,
+          `SELECT * FROM commitment_curation WHERE commitment_key = $1 FOR UPDATE`,
           [target.commitmentKey]
         );
 
@@ -87,6 +87,9 @@ export async function handlePutRc(pool: Pool, req: VercelRequest, res: VercelRes
         if (write.mode === "OPERACIONAL" && !Object.prototype.hasOwnProperty.call(payload, "po_status")) {
           payload.po_status = existing.rows[0]?.po_status ?? "NO_VISIBILITY";
           payload.estimated_delivery_date = existing.rows[0]?.estimated_delivery_date ?? null;
+        }
+        if (write.mode === "NOTAS") {
+          payload.po_status = existing.rows[0]?.po_status ?? "NO_VISIBILITY";
         }
 
         const updateColumns = CURATION_WRITE_COLUMN_WHITELIST.filter(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readDecision } from "../../src/features/radar/decision";
 import { mergearRadar } from "../../src/features/radar/merge";
 import { buildCurationWrite, rowToCuration } from "./curationColumns";
+import { validarCorpoDeCuradoria } from "./validation";
 
 describe("curationColumns", () => {
   it("deriva colunas legadas da opção A quando há decisão nova", () => {
@@ -251,5 +252,32 @@ describe("curationColumns", () => {
 
     const { views } = mergearRadar(bundle as any, { [curation.commitmentKey]: curation }, 2026);
     expect(views[0].bucket).toBe(expectedBucket);
+  });
+
+  describe("salvar nota não altera classificação", () => {
+    const notasOnly = { notes: "Aguardando retorno do fornecedor", sourceValue: 100, exerciseYear: 2026 };
+
+    it("(a) legado CONFIRMED com data: corpo só com nota grava apenas notes", () => {
+      const write = buildCurationWrite(notasOnly, 2026, "gestor@g.globo");
+
+      expect(write.mode).toBe("NOTAS");
+      expect(write.columns).toEqual({ notes: "Aguardando retorno do fornecedor" });
+      expect(write.columns).not.toHaveProperty("po_status");
+      expect(write.columns).not.toHaveProperty("estimated_delivery_date");
+    });
+
+    it("(b) registro com cash_forecast CAIXA_EXERCICIO: corpo só com nota não toca a decisão", () => {
+      const write = buildCurationWrite(notasOnly, 2026, "gestor@g.globo");
+
+      expect(write.columns).not.toHaveProperty("cash_forecast");
+      expect(write.columns).not.toHaveProperty("forecast_payment_date");
+      expect(write.columns).not.toHaveProperty("payment_date_adjusted");
+      expect(write.columns).not.toHaveProperty("non_occurrence_reason");
+    });
+
+    it("(c) legado CANCELLED sem motivo aceita nota", () => {
+      expect(() => validarCorpoDeCuradoria(notasOnly)).not.toThrow();
+      expect(buildCurationWrite(notasOnly, 2026, "gestor@g.globo").mode).toBe("NOTAS");
+    });
   });
 });
